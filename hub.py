@@ -608,7 +608,9 @@ def medir(hub, cameras):
 
     rota = re.search(r"default via (\S+) dev (\S+)", rodar("ip", "route"))
     rede = f"{rota[2]}, roteador {eco(rota[1])}" if rota else "sem rota"
-    if sinal := re.search(r"(?m)^\s*\w+:\s+\S+\s+\S+\s+(-\d+)", ler("/proc/net/wireless")):
+    # Pode haver mais de uma placa de Wi-Fi: interessa a que esta em uso.
+    if rota and (sinal := re.search(rf"(?m)^\s*{re.escape(rota[2])}:\s+\S+\s+\S+\s+(-\d+)",
+                                    ler("/proc/net/wireless"))):
         rede += f", sinal {sinal[1]} dBm"
     for c in cameras:
         if not c.get("demo"):
