@@ -4,9 +4,11 @@
 Uso: ./hub.py iniciar | configurar | verificar | limpar | url
      ./hub.py telegram   liga os alertas a um grupo do Telegram
      ./hub.py vigia      liga o aviso de fora da casa, para quando o hub sumir
+     ./hub.py kasa       inclui uma camera Kasa EC71
      ./hub.py mqtt       mostra o que preencher na pagina MQTT de cada camera
 """
 import base64
+import getpass
 import hashlib
 import hmac
 import json
@@ -26,12 +28,14 @@ import alertas
 
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984          # a que o navegador abre (nginx, com senha)
+PORTA_KASA = 19444    # a primeira EC71; as outras usam as seguintes
 PORTA_GO2RTC = 1985   # interna, so neste computador
 CAMINHOS = {
     "yi": {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"},  # com yi-hack
     "tapo": {"alta": "stream1", "baixa": "stream2"},
     "intelbras": {"alta": "cam/realmonitor?channel=1&subtype=0",
                   "baixa": "cam/realmonitor?channel=1&subtype=1"},
+    "kasa": {"alta": "unica", "baixa": "unica"},  # EC71, pela ponte da pasta ec71
     "outra": {},
 }
 
@@ -120,7 +124,7 @@ def pasta_gravacoes(hub):
 
 
 def url_rtsp(c, qualidade):
-    if c.get("demo"):
+    if c.get("demo") or c["modelo"] == "kasa":  # Grava do go2rtc: uma conexao so na camera.
         return f"rtsp://127.0.0.1:8554/{c['nome']}"
     login = ""
     if c.get("usuario"):
@@ -128,13 +132,26 @@ def url_rtsp(c, qualidade):
     return f"rtsp://{login}{c['ip']}/{c['caminho_' + qualidade].lstrip('/')}"
 
 
+def cameras_kasa(cameras):
+    return [{"nome": c["nome"], "ip": c["ip"], "porta": PORTA_KASA + i} for i, c in
+            enumerate(c for c in cameras if c["modelo"] == "kasa" and not c.get("demo"))]
+
+
+def fonte_ao_vivo(c, cameras):
+    if c.get("demo"):
+        return DEMO
+    for k in cameras_kasa(cameras):
+        if k["nome"] == c["nome"]:
+            return f"kasa://127.0.0.1:{k['porta']}/https/stream/mixed"
+    return url_rtsp(c, "baixa")
+
+
 def config_go2rtc(hub, cameras):
     # JSON tambem e YAML valido, e escapa qualquer caractere das senhas.
     return {
         "api": {"listen": f"127.0.0.1:{PORTA_GO2RTC}", "static_dir": "/pagina"},
         "rtsp": {"listen": "127.0.0.1:8554"},
-        "streams": {c["nome"]: DEMO if c.get("demo") else url_rtsp(c, "baixa")
-                    for c in cameras},
+        "streams": {c["nome"]: fonte_ao_vivo(c, cameras) for c in cameras},
     }
 
 
@@ -293,7 +310,7 @@ def telegram():
 def vigia():
     """Guarda o endereco do Healthchecks.io, que avisa quando o hub para de dar sinal."""
     seg = ler_segredos()
-    if not seg:
+    if not seg.get("token"):
         raise Erro("Ligue os alertas antes: ./hub.py telegram")
     print("Cole o endereco do seu check no Healthchecks.io, como https://hc-ping.com/...\n"
           "Para desligar o vigia, so aperte Enter.\n")
@@ -309,6 +326,32 @@ def vigia():
     print(("\nSinal recebido." if url else "\nVigia desligado.") + " Agora rode ./instalar.sh.")
 
 
+def kasa():
+    """Guarda a conta da TP-Link e inclui a EC71 no cameras.toml."""
+    _, cameras = carregar()
+    seg = ler_segredos()
+    if not seg.get("kasa") or input("Trocar a conta da TP-Link ja guardada? (s/N) ").lower() == "s":
+        email = input("E-mail da conta TP-Link/Kasa: ").strip()
+        senha = getpass.getpass("Senha (nao aparece enquanto voce digita): ")
+        if not email or not senha:
+            raise Erro("Preciso do e-mail e da senha.")
+        seg["kasa"] = {"email": email, "senha": senha}
+        escrever_privado(RAIZ / "segredos.json", json.dumps(seg, indent=2) + "\n")
+    ip = input("IP da camera: ").strip()
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+        raise Erro("O IP deve ser como 192.168.68.73.")
+    if any(c.get("ip") == ip for c in cameras):
+        print("Essa camera ja esta no cameras.toml.")
+    else:
+        nome = input("Nome para ela, como sala ou garagem: ").strip()
+        if not re.fullmatch(r"[a-z0-9_-]+", nome) or nome in [c["nome"] for c in cameras]:
+            raise Erro("Use um nome novo, so com letras minusculas, numeros, _ e -.")
+        with (RAIZ / "cameras.toml").open("a", encoding="utf-8") as f:
+            f.write(f'\n[[camera]]\nnome = "{nome}"\nmodelo = "kasa"\nip = "{ip}"\n')
+    carregar()
+    print("\nPronto. Agora rode ./instalar.sh")
+
+
 def ip_do_hub():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
@@ -320,7 +363,7 @@ def ip_do_hub():
 
 def mostrar_mqtt(cameras):
     seg = ler_segredos()
-    if not seg:
+    if not seg.get("token"):
         raise Erro("Ligue os alertas antes: ./hub.py telegram")
     reais = [c["nome"] for c in cameras if c["movimento"] == "camera"]
     print("So vale para as cameras Yi com yi-hack.\n\nNa pagina do yi-hack de cada camera, abra MQTT e preencha:\n"
@@ -347,11 +390,17 @@ def configurar(hub, cameras):
     escrever_privado(saida / "senha_hub", senha_nginx(hub))
     (RAIZ / "estado").mkdir(exist_ok=True)
     seg = ler_segredos()
-    if seg:
+    kasas, conta = cameras_kasa(cameras), seg.get("kasa")
+    if kasas and not conta:
+        raise Erro("Falta a conta da TP-Link para a camera Kasa. Rode ./hub.py kasa")
+    if kasas:
+        escrever_privado(saida / "kasa.json", json.dumps({**conta, "cameras": kasas}) + "\n")
+    if seg.get("token"):
         configurar_alertas(hub, cameras, seg, saida)
+    perfis = ["alertas"] * bool(seg.get("token")) + ["kasa"] * bool(kasas)
     (RAIZ / ".env").write_text(
         f"HUB_UID={os.getuid()}\nHUB_GID={os.getgid()}\nHUB_GRAVACOES={pasta}\n"
-        f"COMPOSE_PROFILES={'alertas' if seg else ''}\n")
+        f"COMPOSE_PROFILES={','.join(perfis)}\n")
     print(f"Configuracao gerada para {len(cameras)} camera(s).")
 
 
@@ -419,7 +468,7 @@ def limpar(hub, livre=None):
 
 def main(args):
     if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url",
-                                         "telegram", "mqtt", "vigia"):
+                                         "telegram", "mqtt", "vigia", "kasa"):
         print(__doc__)
         return 2
     if args[0] == "iniciar":
@@ -429,6 +478,9 @@ def main(args):
         if args[0] == "telegram":
             telegram()
             return 0
+        if args[0] == "kasa":
+            kasa()
+            return 0
         if args[0] == "vigia":
             vigia()
             return 0
@@ -436,15 +488,16 @@ def main(args):
         if args[0] == "mqtt":
             mostrar_mqtt(cameras)
             return 0
+        if args[0] == "configurar":
+            configurar(hub, cameras)
+            return 0
     except Erro as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
         print("\nCancelado.")
         return 1
-    if args[0] == "configurar":
-        configurar(hub, cameras)
-    elif args[0] == "verificar":
+    if args[0] == "verificar":
         return verificar(hub, cameras)
     elif args[0] == "limpar":
         limpar(hub)

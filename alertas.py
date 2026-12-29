@@ -376,7 +376,7 @@ class Alertas:
         """Procura movimento na imagem de baixa resolucao, a 2 quadros por segundo."""
         detector, tamanho = Detector(self.cameras[nome]["area_movimento"]), LARGURA * ALTURA
         p = subprocess.Popen(
-            ["ffmpeg", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "15000000",
+            ["ffmpeg", "-loglevel", "error", "-skip_loop_filter", "all", "-rtsp_transport", "tcp", "-timeout", "15000000",
              "-i", f"rtsp://127.0.0.1:8554/{nome}?video", "-an", "-threads", "1",
              "-vf", f"fps=2,scale={LARGURA}:{ALTURA}:flags=area,format=gray",
              "-f", "rawvideo", "-"],

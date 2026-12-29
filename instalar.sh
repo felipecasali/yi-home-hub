@@ -43,6 +43,12 @@ Name=Hub de cameras
 Exec="$AQUI/tela.sh"
 D
 
+if grep -q '^COMPOSE_PROFILES=.*kasa' .env; then
+  echo "== Montando a ponte da EC71"
+  command -v git >/dev/null || sudo apt-get install -y git
+  ./ec71/montar.sh
+fi
+
 echo "== Ligando o hub"
 sudo docker compose up -d --force-recreate --remove-orphans
 echo

@@ -54,3 +54,19 @@ services:
       - ./estado:/estado
       - ${HUB_GRAVACOES}:/gravacoes:ro
       - /etc/localtime:/etc/localtime:ro
+
+  # So liga se houver uma camera com modelo = "kasa".
+  ec71:
+    image: yi-hub-ec71
+    pull_policy: never
+    profiles: [kasa]
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    user: "${HUB_UID}:${HUB_GID}"
+    cap_drop: [ALL]
+    command: ["/ponte/ponte.py", "/kasa.json"]
+    volumes:
+      - ./gerado/kasa.json:/kasa.json:ro
+      - ./ec71/segredos:/ponte/secrets
+      - /etc/localtime:/etc/localtime:ro

@@ -1,3 +1,4 @@
 segredos
 **/.git
-testar.sh
+*.sh
+*.log

@@ -1,9 +1,5 @@
 """Testa a EC71 em etapas, sem mostrar senhas nem chaves."""
-import asyncio
-import contextlib
 import getpass
-import io
-import logging
 import os
 import signal
 import socket
@@ -11,8 +7,6 @@ import sys
 import time
 
 sys.path[:0] = ["/ponte", "/ponte/.vendor/python-kasa"]
-ERROS = {-20601: "senha incorreta", -20600: "conta nao encontrada", -20004: "tentativas demais",
-         -20675: "a conta usa verificacao em duas etapas", -20677: "a conta usa verificacao em duas etapas"}
 
 
 def parar(etapa, motivo):
@@ -33,49 +27,17 @@ def main():
     senha = getpass.getpass("Senha (nao aparece enquanto voce digita): ")
     os.environ.update(KASA_CAMERA_HOST=ip, KASA_USERNAME=email, KASA_PASSWORD=senha)
 
-    def limpo(e):
-        texto = f"{type(e).__name__}: {e}"
-        for segredo in (email, senha):
-            texto = texto.replace(segredo, "***") if segredo else texto
-        return texto[:400]
-
-    logging.disable(logging.CRITICAL)  # os registros da ponte podem conter dados da sessao
-    import nuvem
-    from kasa.transports import tpaptransport
-    import probe_noc
-
-    # A ponte original nao confere o servidor da nuvem, e e para la que a senha vai.
-    login = tpaptransport.NOCClient._login
-
-    def login_explicado(self, usuario, chave):
-        try:
-            return login(self, usuario, chave)
-        except KeyError:
-            raise RuntimeError("LOGIN") from None
-
-    def post_login(url, **k):
-        r = nuvem.post(url, **k)
-        if k.get("json", {}).get("method") == "login":
-            codigo = r.json().get("error_code", 0)
-            if codigo:
-                raise RuntimeError(f"a TP-Link recusou o login: {ERROS.get(codigo, 'codigo')} ({codigo})")
-        return r
-    tpaptransport.requests = type("Pedidos", (), {"post": staticmethod(post_login)})
-    tpaptransport.NOCClient._login = login_explicado
+    import chave
 
     print("\n2. Pedindo a chave do video (nuvem da TP-Link e camera)...")
-    saida = io.StringIO()
     try:
-        with contextlib.redirect_stdout(saida):
-            asyncio.run(probe_noc.main())
-    except Exception as e:
-        texto = limpo(e)
-        if "CERTIFICATE_VERIFY_FAILED" in str(e) or "SSLCertVerification" in str(e):
+        chave.obter()
+    except chave.ErroChave as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
             parar("2. nuvem da TP-Link", "O servidor nao provou ser da TP-Link, entao sua senha NAO "
-                  f"foi enviada.\n{texto[-250:]}")
-        sessao = "sessao aberta na camera" if "session established" in saida.getvalue() else \
-                 "sem sessao na camera"
-        parar("2. chave do video", f"{texto}\n({sessao})")
+                  f"foi enviada.\n{e}")
+        parar("2. chave do video",
+              f"{e}\n({'sessao aberta na' if e.sessao else 'sem sessao na'} camera)")
     print("2. Chave do video recebida e aceita: OK")
 
     signal.signal(signal.SIGALRM, lambda *_: parar("3. abrir o video", "A camera nao mandou nada em 40 s."))
@@ -95,12 +57,12 @@ def main():
             dados += parte
         camera.close()
     except Exception as e:
-        parar("3. abrir o video", limpo(e))
+        parar("3. abrir o video", chave.limpo(e))
     partes = dados.count(b"video/x-h264")
     if not partes:
         parar("3. abrir o video", f"Chegaram {len(dados)} bytes, mas nenhum video.")
     print(f"3. Video recebido: OK ({partes} quadros, {len(dados) // 1024} KB)")
-    print("\nRESULTADO: a EC71 funciona. Ja da para liga-la ao hub.")
+    print("\nRESULTADO: a EC71 funciona. Para liga-la ao hub: ./hub.py kasa")
 
 
 main()

@@ -7,6 +7,16 @@ Aceita dois tipos de câmera:
 - **Yi**, com o [yi-hack](https://github.com/roleoroleo/yi-hack-Allwinner-v2) num microSD, **RTSP Stream em Both**, usuário e senha. A câmera avisa o movimento.
 - **Com RTSP próprio**, como a Tapo C100, sem cartão. O hub detecta o movimento comparando as imagens. Veja os exemplos em `cameras.exemplo.toml`.
 
+## Kasa EC71 (experimental)
+
+A EC71 com firmware 2.4.x não abre direto no hub. A pasta `ec71` usa uma [ponte não oficial](https://github.com/mdp18/kasa-noc-rtsp-bridge), que pode parar numa atualização da câmera. Não use como única proteção.
+
+1. `./ec71/testar.sh <ip>` diz se a câmera entrega o vídeo.
+2. `./hub.py kasa` guarda a conta da TP-Link em `segredos.json` e inclui a câmera. Depois, `./instalar.sh`.
+3. Reserve o IP da câmera no roteador, para ele não mudar.
+
+Ela tem uma só qualidade de vídeo, 1080p, e por isso pesa mais que as outras no computador.
+
 ## Instalar
 
 Precisa de Linux Mint 22 ou Ubuntu 24.04, 64 bits.
@@ -74,4 +84,4 @@ Detecção de pessoas pelo hub e cópia das gravações fora da casa. O Frigate,
 - `python3 -m unittest discover testes`: regras de configuração e limpeza.
 - `testes/simular.sh`: sobe o hub com duas câmeras simuladas. Precisa de Docker e ffmpeg.
 - `testes/simular_alertas.sh`: testa os alertas com um Telegram falso.
-- `ec71/testar.sh <ip>`: experimento com a Kasa EC71 de firmware 2.4.x, que não abre no hub. Usa uma [ponte não oficial](https://github.com/mdp18/kasa-noc-rtsp-bridge) dentro de um container e pede o login da TP-Link, que não é gravado.
+- `testes/simular_kasa.sh`: testa a ponte da EC71 com uma câmera falsa. Precisa de `./ec71/montar.sh` antes.
