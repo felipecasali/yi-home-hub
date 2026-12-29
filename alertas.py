@@ -1,0 +1,381 @@
+#!/usr/bin/env python3
+"""Alertas do hub: ouve o movimento das cameras (MQTT) e avisa no Telegram.
+
+Roda no container "alertas", com a configuracao que o hub.py gera.
+"""
+import base64
+import json
+import os
+import queue
+import socket
+import struct
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+TIPOS = {"motion_start": "Movimento", "human": "Pessoa", "vehicle": "Veículo", "animal": "Animal"}
+MODOS = {"/ligar": "ligado", "/auto": "auto", "/desligar": "desligado"}
+AJUDA = ("/fotos: foto de todas as câmeras agora\n"
+         "/status: situação das câmeras e dos avisos\n"
+         "/ligar: avisar o tempo todo\n"
+         "/auto: avisar só no horário configurado\n"
+         "/desligar: parar os avisos de movimento")
+
+
+def log(texto):
+    print(datetime.now().strftime("%d/%m %H:%M:%S"), texto, flush=True)
+
+
+# ---------------------------------------------------------------- Telegram
+
+class ErroTelegram(Exception):
+    def __init__(self, codigo, descricao, parametros=None):
+        super().__init__(f"{codigo}: {descricao}")
+        self.codigo, self.parametros = codigo, parametros or {}
+
+
+class Telegram:
+    def __init__(self, token, api="https://api.telegram.org"):
+        self.base = f"{api}/bot{token}/"
+
+    def chamar(self, metodo, campos=None, foto=None, espera=30):
+        """Chama a API. Erro de rede vira OSError; recusa vira ErroTelegram."""
+        limite, corpo = uuid.uuid4().hex, b""
+        for nome, valor in (campos or {}).items():
+            corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"\r\n\r\n'
+                      f"{valor}\r\n").encode()
+        if foto:
+            corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="photo"; '
+                      f'filename="foto.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode()
+            corpo += foto + b"\r\n"
+        corpo += f"--{limite}--\r\n".encode()
+        req = urllib.request.Request(self.base + metodo, data=corpo, headers={
+            "Content-Type": f"multipart/form-data; boundary={limite}"})
+        try:
+            with urllib.request.urlopen(req, timeout=espera) as r:
+                return json.load(r)["result"]
+        except urllib.error.HTTPError as e:
+            try:
+                d = json.load(e)
+            except ValueError:
+                d = {}
+            raise ErroTelegram(e.code, d.get("description", "erro"), d.get("parameters")) from None
+        except ValueError as e:
+            raise OSError("resposta invalida") from e
+
+
+# ---------------------------------------------------------------- MQTT
+
+def _texto(s):
+    b = s.encode()
+    return struct.pack(">H", len(b)) + b
+
+
+def _pacote(tipo, corpo):
+    n, tam = len(corpo), b""
+    while True:
+        n, resto = divmod(n, 128)
+        tam += bytes([resto | (128 if n else 0)])
+        if not n:
+            return bytes([tipo]) + tam + corpo
+
+
+def _ler(s, n):
+    dados = b""
+    while len(dados) < n:
+        parte = s.recv(n - len(dados))
+        if not parte:
+            raise ConnectionError("conexao fechada")
+        dados += parte
+    return dados
+
+
+def _ler_pacote(s):
+    tipo, tam, peso = _ler(s, 1)[0], 0, 1
+    while True:
+        b = _ler(s, 1)[0]
+        tam += (b & 127) * peso
+        peso *= 128
+        if b < 128:
+            return tipo, _ler(s, tam)
+
+
+def ouvir_mqtt(host, porta, usuario, senha, topicos, ao_conectar, ao_receber):
+    """Assina os topicos e entrega (topico, mensagem, retida) ate a conexao cair."""
+    with socket.create_connection((host, porta), timeout=20) as s:
+        s.sendall(_pacote(0x10, _texto("MQTT") + bytes([4, 0xC2]) + struct.pack(">H", 60)
+                          + _texto("yi-hub-alertas") + _texto(usuario) + _texto(senha)))
+        tipo, corpo = _ler_pacote(s)
+        if tipo != 0x20 or corpo[1] != 0:
+            raise ConnectionError("login recusado")
+        s.sendall(_pacote(0x82, b"\0\1" + b"".join(_texto(t) + b"\0" for t in topicos)))
+        ao_conectar()
+        sem_resposta = 0
+        while True:
+            try:
+                s.settimeout(20)
+                if not s.recv(1, socket.MSG_PEEK):
+                    raise ConnectionError("conexao fechada")
+            except TimeoutError:
+                sem_resposta += 1
+                if sem_resposta > 3:
+                    raise ConnectionError("sem resposta") from None
+                s.sendall(b"\xc0\0")
+                continue
+            sem_resposta = 0
+            tipo, corpo = _ler_pacote(s)
+            if tipo >> 4 == 3:
+                n = struct.unpack(">H", corpo[:2])[0]
+                inicio = 2 + n + (2 if tipo & 6 else 0)
+                ao_receber(corpo[2:2 + n].decode(errors="replace"),
+                           corpo[inicio:].decode(errors="replace"), bool(tipo & 1))
+
+
+# ---------------------------------------------------------------- Regras
+
+def no_horario(horario, agora):
+    """horario: "sempre" ou "HH:MM-HH:MM", que pode passar da meia-noite."""
+    if horario == "sempre":
+        return True
+    inicio, fim = horario.split("-")
+    hora = agora.strftime("%H:%M")
+    return inicio <= hora < fim if inicio < fim else hora >= inicio or hora < fim
+
+
+class Alertas:
+    def __init__(self, cfg, pasta_gravacoes="/gravacoes", pasta_estado="/estado"):
+        self.cfg = cfg
+        self.cameras = {c["nome"]: c for c in cfg["cameras"]}
+        self.tg = Telegram(cfg["token"], cfg.get("api", "https://api.telegram.org"))
+        self.gravacoes = Path(pasta_gravacoes)
+        self.arquivo = Path(pasta_estado) / "alertas.json"
+        self.estado = {"modo": "auto", "chat": cfg["chat"], "chat_original": cfg["chat"]}
+        try:
+            salvo = json.loads(self.arquivo.read_text())
+            if salvo.get("chat_original") == cfg["chat"]:
+                self.estado.update(salvo)
+        except (OSError, ValueError):
+            pass
+        self.ultimo = {}      # (camera, tipo) -> momento do ultimo aviso
+        self.conectadas = {}  # camera -> True/False, conforme ela diz ao MQTT
+        self.problemas = {}   # (camera, problema) -> [desde, ja avisado]
+        self.fotos = queue.Queue(maxsize=50)
+        self.saida = queue.Queue(maxsize=200)
+
+    # --- estado
+
+    def salvar(self):
+        tmp = self.arquivo.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps(self.estado))
+            tmp.replace(self.arquivo)
+        except OSError as e:
+            log(f"Nao consegui salvar o estado: {e}")
+
+    def ativo(self, agora=None):
+        modo = self.estado["modo"]
+        return modo == "ligado" or (
+            modo == "auto" and no_horario(self.cfg["horario"], agora or datetime.now()))
+
+    def descrever_modo(self):
+        if self.estado["modo"] == "desligado":
+            return "Avisos de movimento DESLIGADOS. Use /auto ou /ligar para voltar."
+        if self.estado["modo"] == "ligado" or self.cfg["horario"] == "sempre":
+            return "Avisos de movimento ligados o tempo todo."
+        inicio, fim = self.cfg["horario"].split("-")
+        return f"Avisos de movimento das {inicio} às {fim}."
+
+    # --- entrada: MQTT
+
+    def ao_conectar(self):
+        self.conectadas.clear()
+        log("Ouvindo as cameras")
+
+    def ao_receber(self, topico, mensagem, retida):
+        nome, _, assunto = topico.partition("/")
+        if nome not in self.cameras:
+            return
+        if assunto == "status":
+            self.conectadas[nome] = mensagem == "online"
+        elif assunto == "motion_detection" and mensagem in TIPOS and not retida:
+            self.evento(nome, mensagem)
+
+    def evento(self, nome, tipo, agora=None):
+        agora = agora or time.time()
+        if not self.ativo(datetime.fromtimestamp(agora)):
+            return
+        if agora - self.ultimo.get((nome, tipo), 0) < self.cfg["intervalo_segundos"]:
+            return
+        self.ultimo[nome, tipo] = agora
+        hora = datetime.fromtimestamp(agora).strftime("%d/%m %H:%M:%S")
+        log(f"{TIPOS[tipo]} em {nome}")
+        self._por(self.fotos, (nome, f"🚨 {TIPOS[tipo]}: {nome}\n{hora}"))
+
+    @staticmethod
+    def _por(fila, item):
+        while True:
+            try:
+                return fila.put_nowait(item)
+            except queue.Full:  # Descarta o mais antigo; o novo importa mais.
+                try:
+                    fila.get_nowait()
+                    log("Fila cheia: descartei um aviso antigo")
+                except queue.Empty:
+                    pass
+
+    def avisar(self, texto, foto=None):
+        self._por(self.saida, (texto, foto))
+
+    # --- hub: foto e saude das cameras
+
+    def _go2rtc(self, caminho, nome):
+        req = urllib.request.Request(f"http://127.0.0.1:1984/api/{caminho}?src={nome}")
+        chave = base64.b64encode(f"{self.cfg['usuario']}:{self.cfg['senha']}".encode()).decode()
+        req.add_header("Authorization", f"Basic {chave}")
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.read() or None
+        except OSError:
+            return None
+
+    def foto(self, nome):
+        return self._go2rtc("frame.jpeg", nome)
+
+    def tem_imagem(self, nome):
+        if self.cameras[nome]["gravar"] == "nao":
+            return self._go2rtc("frame.mp4", nome) is not None
+        try:
+            # Os nomes comecam pela data, entao o maior e o mais novo.
+            pasta = self.gravacoes / nome
+            novo = max(n for n in os.listdir(pasta) if n.endswith(".mp4"))
+            return time.time() - (pasta / novo).stat().st_mtime < 60
+        except (OSError, ValueError):
+            return False
+
+    def conferir(self):
+        """Avisa quando um problema dura mais que a tolerancia, e quando acaba."""
+        agora = time.time()
+        for nome, c in self.cameras.items():
+            imagem = self.tem_imagem(nome)
+            self._problema(nome, "imagem", not imagem, agora,
+                           f"⚠️ {nome} está sem imagem. Ela pode ter sido desligada ou perdido o Wi-Fi.",
+                           f"✅ {nome} voltou a ter imagem.")
+            # Sem imagem, o primeiro aviso ja basta.
+            if not c["demo"] and imagem:
+                self._problema(nome, "movimento", not self.conectadas.get(nome), agora,
+                               f"⚠️ {nome} tem imagem, mas não está enviando avisos de movimento. "
+                               "Confira a página MQTT do yi-hack nela.",
+                               f"✅ {nome} voltou a enviar avisos de movimento.")
+
+    def _problema(self, nome, tipo, ruim, agora, texto_ruim, texto_bom):
+        chave = (nome, tipo)
+        if not ruim:
+            if self.problemas.pop(chave, [0, False])[1]:
+                self.avisar(texto_bom)
+            return
+        p = self.problemas.setdefault(chave, [agora, False])
+        if not p[1] and agora - p[0] >= self.cfg["tolerancia_segundos"]:
+            p[1] = True
+            log(f"Problema em {nome}: {tipo}")
+            self.avisar(texto_ruim)
+
+    # --- comandos recebidos no grupo
+
+    def comando(self, texto):
+        cmd = texto.split()[0].split("@")[0].lower() if texto.split() else ""
+        if cmd in MODOS:
+            self.estado["modo"] = MODOS[cmd]
+            self.salvar()
+            self.avisar(self.descrever_modo())
+        elif cmd == "/status":
+            linhas = [self.descrever_modo()]
+            for nome, c in self.cameras.items():
+                partes = ["com imagem" if self.tem_imagem(nome) else "SEM IMAGEM"]
+                if not c["demo"]:
+                    partes.append("avisa movimento" if self.conectadas.get(nome)
+                                  else "NÃO avisa movimento")
+                linhas.append(f"{nome}: {', '.join(partes)}")
+            self.avisar("\n".join(linhas))
+        elif cmd == "/fotos":
+            hora = datetime.now().strftime("%d/%m %H:%M:%S")
+            for nome in self.cameras:
+                self._por(self.fotos, (nome, f"📷 {nome}\n{hora}"))
+        elif cmd in ("/ajuda", "/start", "/help"):
+            self.avisar(AJUDA)
+
+    # --- tarefas, cada uma na sua thread
+
+    def tarefa_mqtt(self):
+        try:
+            ouvir_mqtt("127.0.0.1", 1883, "hub", self.cfg["mqtt_senha"],
+                       ["+/motion_detection", "+/status"], self.ao_conectar, self.ao_receber)
+        finally:
+            self.conectadas.clear()
+
+    def tarefa_fotos(self):
+        nome, texto = self.fotos.get()
+        foto = self.foto(nome)
+        self.avisar(texto if foto else texto + "\n(não consegui a foto)", foto)
+
+    def tarefa_saida(self):
+        texto, foto = self.saida.get()
+        while True:
+            campos = {"chat_id": self.estado["chat"], "caption" if foto else "text": texto}
+            try:
+                self.tg.chamar("sendPhoto" if foto else "sendMessage", campos, foto)
+                return
+            except ErroTelegram as e:
+                if e.codigo == 429 or e.codigo >= 500:
+                    time.sleep(min(e.parametros.get("retry_after", 5), 60))
+                elif "migrate_to_chat_id" in e.parametros:  # O grupo virou supergrupo.
+                    self.estado["chat"] = e.parametros["migrate_to_chat_id"]
+                    self.salvar()
+                elif foto:
+                    log(f"Telegram recusou a foto ({e}); envio so o texto")
+                    foto = None
+                else:
+                    log(f"Telegram recusou o aviso ({e})")
+                    return
+            except OSError as e:
+                log(f"Sem acesso ao Telegram ({type(e).__name__}); tento de novo")
+                time.sleep(5)
+
+    def tarefa_comandos(self):
+        for u in self.tg.chamar("getUpdates", {"timeout": 50, "offset": self.proximo}, espera=70):
+            self.proximo = u["update_id"] + 1
+            m = u.get("message") or {}
+            if m.get("chat", {}).get("id") == self.estado["chat"] and m.get("text"):
+                self.comando(m["text"])
+
+    def tarefa_saude(self):
+        time.sleep(self.cfg["conferir_segundos"])
+        self.conferir()
+
+    def rodar(self):
+        self.proximo = 0
+
+        def repetir(tarefa):
+            while True:
+                try:
+                    tarefa()
+                except Exception as e:  # Uma falha nao pode calar os alertas.
+                    log(f"{tarefa.__name__}: {type(e).__name__}: {e}")
+                    time.sleep(5)
+
+        self.avisar("🟢 Hub ligado. " + self.descrever_modo() + "\n\n" + AJUDA)
+        threads = [threading.Thread(target=repetir, args=(t,), daemon=True) for t in (
+            self.tarefa_mqtt, self.tarefa_fotos, self.tarefa_saida, self.tarefa_comandos,
+            self.tarefa_saude)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+
+if __name__ == "__main__":
+    Alertas(json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))).rodar()

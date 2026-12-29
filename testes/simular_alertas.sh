@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Sobe o hub com os alertas ligados a um Telegram falso e confere cada aviso.
+set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "Rode sem sudo, como o hub roda de verdade."; exit 1; }
+RAIZ=$(cd "$(dirname "$0")/.." && pwd)
+T=$(mktemp -d)
+export COMPOSE_PROJECT_NAME=yi-hub-teste
+cp -r "$RAIZ"/{hub.py,alertas.py,docker-compose.yml,pagina} "$T"
+chmod 755 "$T"
+fim() {
+  cd "$T"
+  [ -f .env ] && docker compose down -t 2 >/dev/null 2>&1 || true
+  jobs -p | xargs -r kill 2>/dev/null || true
+  rm -rf "$T"
+}
+trap fim EXIT
+cd "$T"
+mkdir tg; touch tg/saida.txt
+python3 "$RAIZ/testes/telegram_falso.py" "$T/tg" &
+
+espera() {  # espera <segundos> <texto na saida>
+  for _ in $(seq $(($1 * 2))); do grep -q -- "$2" tg/saida.txt && { echo "ok: $2"; return; }; sleep 0.5; done
+  echo "FALHA: nao chegou '$2'"; cat tg/saida.txt; docker compose logs --tail 20 alertas mosquitto; exit 1
+}
+camera() {  # o que a camera publica, com a senha das cameras
+  docker compose exec -T mosquitto mosquitto_pub -u camera -P "$SENHA" -i "cam-$1" "${@:4}" -t "$1/$2" -m "$3"
+}
+
+cat > cameras.toml <<'C'
+[hub]
+senha = "teste-á#1"
+[[camera]]
+nome = "sala"
+demo = true
+gravar = "nao"
+[[camera]]
+nome = "porta"
+ip = "127.0.0.1:9"
+C
+# Emparelhamento, como o usuario faz: token e depois o codigo no grupo.
+( sleep 0.5; echo 123:abc ) | TELEGRAM_API=http://127.0.0.1:8099 python3 -u hub.py telegram > emp.txt &
+for _ in $(seq 40); do C=$(grep -o '/hub[0-9]*' emp.txt || true); [ -n "$C" ] && break; sleep 0.25; done
+echo "$C" >> tg/entrada.txt
+wait $!
+espera 5 "Este grupo vai receber"
+
+python3 hub.py configurar
+[ "$(stat -c %a segredos.json gerado/alertas.json gerado/senhas | sort -u)" = 600 ]
+SENHA=$(python3 -c 'import json;print(json.load(open("segredos.json"))["mqtt_camera"])')
+python3 - <<'P'
+import json
+c = json.load(open("gerado/alertas.json"))
+c.update(api="http://127.0.0.1:8099", conferir_segundos=1, tolerancia_segundos=4)
+json.dump(c, open("gerado/alertas.json", "w"))
+P
+docker compose up -d >/dev/null 2>&1
+espera 30 "Hub ligado"
+espera 30 "porta está sem imagem"
+
+camera porta status online -r
+camera sala motion_detection motion_start
+espera 25 "FOTO.*Movimento: sala"
+echo /status >> tg/entrada.txt; espera 25 "porta: SEM IMAGEM, avisa movimento"
+echo /desligar >> tg/entrada.txt; espera 10 "DESLIGADOS"
+camera sala motion_detection human; sleep 2
+if grep -q Pessoa tg/saida.txt; then echo "FALHA: avisou desligado"; exit 1; fi
+
+# Sem internet, o aviso espera e chega depois.
+echo /ligar >> tg/entrada.txt; espera 10 "o tempo todo.'$"
+touch tg/caiu; camera sala motion_detection human; sleep 4
+if grep -q Pessoa tg/saida.txt; then exit 1; fi
+rm tg/caiu; espera 20 "FOTO.*Pessoa: sala"
+
+# O broker reinicia e os alertas se religam; senha errada e recusada.
+docker compose restart -t 1 mosquitto >/dev/null 2>&1; sleep 7
+camera sala motion_detection animal; espera 20 "FOTO.*Animal: sala"
+if SENHA=errada camera sala motion_detection vehicle 2>/dev/null; then echo "FALHA: aceitou senha errada"; exit 1; fi
+if docker compose exec -T mosquitto mosquitto_sub -u camera -P "$SENHA" -t '#' -W 2 2>/dev/null | grep .; then
+  echo "FALHA: a senha das cameras consegue ler"; exit 1; fi
+cp tg/foto.jpg "${FOTO:-/dev/null}"
+echo "ALERTAS: TUDO CERTO"

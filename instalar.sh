@@ -44,8 +44,9 @@ Exec="$AQUI/tela.sh"
 D
 
 echo "== Ligando o hub"
-sudo docker compose up -d --force-recreate
+sudo docker compose up -d --force-recreate --remove-orphans
 echo
 echo "Pronto. Espere um minuto e rode: ./hub.py verificar"
 echo "Tela: $(./hub.py url)"
 echo "Usuario e senha para abrir pelo celular: veja [hub] no arquivo cameras.toml"
+[ -f segredos.json ] || echo "Para receber alertas no Telegram: ./hub.py telegram"

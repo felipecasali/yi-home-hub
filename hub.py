@@ -2,19 +2,25 @@
 """Hub de cameras Yi: gera a configuracao, verifica e limpa gravacoes.
 
 Uso: ./hub.py iniciar | configurar | verificar | limpar | url
+     ./hub.py telegram   liga os alertas a um grupo do Telegram
+     ./hub.py mqtt       mostra o que preencher na pagina MQTT de cada camera
 """
 import base64
+import hashlib
 import json
 import os
 import re
 import secrets
 import shutil
+import socket
 import sys
 import time
 import tomllib
 import urllib.request
 from pathlib import Path
 from urllib.parse import quote
+
+import alertas
 
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984
@@ -55,6 +61,14 @@ def carregar(arquivo=None):
         raise Erro("Defina uma senha propria em [hub].")
     if not isinstance(hub["dias_gravacao"], int) or hub["dias_gravacao"] < 1:
         raise Erro("dias_gravacao precisa ser um numero inteiro, 1 ou mais.")
+
+    a = hub["alertas"] = {"horario": "sempre", "intervalo_segundos": 120,
+                          **dados.get("alertas", {})}
+    hora = r"([01]\d|2[0-3]):[0-5]\d"
+    if a["horario"] != "sempre" and not re.fullmatch(f"{hora}-{hora}", str(a["horario"])):
+        raise Erro('horario em [alertas] deve ser "sempre" ou como "22:00-06:00".')
+    if not isinstance(a["intervalo_segundos"], int) or a["intervalo_segundos"] < 0:
+        raise Erro("intervalo_segundos em [alertas] precisa ser um numero inteiro.")
 
     cameras = dados.get("camera", [])
     if not cameras:
@@ -114,6 +128,105 @@ def config_mediamtx(hub, cameras):
     }
 
 
+def ler_segredos():
+    """Dados do Telegram e senhas do MQTT; vazio se os alertas nao foram ligados."""
+    try:
+        return json.loads((RAIZ / "segredos.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def escrever_privado(arquivo, texto):
+    # Escreve no mesmo arquivo: trocar o arquivo quebraria o volume do Docker.
+    arquivo.touch(mode=0o600)
+    arquivo.chmod(0o600)
+    arquivo.write_text(texto, encoding="utf-8")
+
+
+def senha_mosquitto(senha):
+    sal = secrets.token_bytes(12)
+    resumo = hashlib.pbkdf2_hmac("sha512", senha.encode(), sal, 101)
+    return f"$7$101${base64.b64encode(sal).decode()}${base64.b64encode(resumo).decode()}"
+
+
+def configurar_alertas(hub, cameras, seg, saida):
+    escrever_privado(saida / "mosquitto.conf",
+                     "listener 1883\nallow_anonymous false\npersistence false\n"
+                     "password_file /mosquitto/config/senhas\nacl_file /mosquitto/config/acl\n"
+                     "log_dest stdout\nlog_type error\nlog_type warning\n")
+    escrever_privado(saida / "senhas", f"camera:{senha_mosquitto(seg['mqtt_camera'])}\n"
+                                       f"hub:{senha_mosquitto(seg['mqtt_hub'])}\n")
+    # A senha das cameras so publica; nao serve para ler nem para comandar as outras.
+    escrever_privado(saida / "acl", "user camera\ntopic write #\n\nuser hub\ntopic read #\n")
+    escrever_privado(saida / "alertas.json", json.dumps({
+        "token": seg["token"], "chat": seg["chat"], "mqtt_senha": seg["mqtt_hub"],
+        "usuario": hub["usuario"], "senha": hub["senha"], **hub["alertas"],
+        "conferir_segundos": 30, "tolerancia_segundos": 120,
+        "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "demo": bool(c.get("demo"))}
+                    for c in cameras]}, indent=2) + "\n")
+
+
+def telegram():
+    """Liga o hub a um grupo do Telegram e guarda os dados em segredos.json."""
+    print("1. No Telegram, abra o @BotFather, mande /newbot e siga as perguntas.\n"
+          "2. Ele responde com um token, como 123456:ABC... Nao mostre o token a ninguem.\n")
+    token = input("Cole o token aqui: ").strip()
+    if not re.fullmatch(r"\d+:[\w-]+", token):
+        raise Erro("Isso nao parece um token do BotFather.")
+    tg = alertas.Telegram(token, os.environ.get("TELEGRAM_API", "https://api.telegram.org"))
+    codigo = f"/hub{secrets.randbelow(9000) + 1000}"
+    try:
+        bot = tg.chamar("getMe")["username"]
+        print(f"\n3. Crie um grupo no Telegram e inclua o @{bot}.\n"
+              f"4. Nesse grupo, mande a mensagem:  {codigo}\n\nEsperando a mensagem (10 min)...")
+        chat, proximo, fim = None, 0, time.time() + 600
+        while not chat and time.time() < fim:
+            for u in tg.chamar("getUpdates", {"timeout": 20, "offset": proximo}, espera=40):
+                proximo = u["update_id"] + 1
+                m = u.get("message") or {}
+                if (m.get("text") or "").split("@")[0].strip() == codigo:
+                    chat = m["chat"]
+        if not chat:
+            raise Erro("A mensagem nao chegou. Rode ./hub.py telegram de novo.")
+        tg.chamar("getUpdates", {"timeout": 0, "offset": proximo})
+        tg.chamar("sendMessage", {"chat_id": chat["id"], "text": "Este grupo vai receber os "
+                                  "alertas das câmeras. Falta rodar ./instalar.sh no hub."})
+    except alertas.ErroTelegram as e:
+        if e.codigo == 409:
+            raise Erro("Os alertas ja estao usando este bot. Rode antes: "
+                       "sudo docker compose stop alertas") from None
+        raise Erro(f"O Telegram recusou: {e}. Confira o token.") from None
+    except OSError as e:
+        raise Erro(f"Sem acesso ao Telegram: {e}") from None
+    seg = {"mqtt_camera": secrets.token_hex(8), "mqtt_hub": secrets.token_hex(16),
+           **ler_segredos(), "token": token, "chat": chat["id"]}
+    escrever_privado(RAIZ / "segredos.json", json.dumps(seg, indent=2) + "\n")
+    print(f"\nPronto: os alertas vao para \"{chat.get('title') or 'a conversa com o bot'}\".\n"
+          "Agora rode ./instalar.sh para ligar.")
+
+
+def ip_do_hub():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("192.0.2.1", 9))  # So escolhe a rota; nao envia nada.
+            return s.getsockname()[0]
+        except OSError:
+            return "o IP deste computador"
+
+
+def mostrar_mqtt(cameras):
+    seg = ler_segredos()
+    if not seg:
+        raise Erro("Ligue os alertas antes: ./hub.py telegram")
+    reais = [c["nome"] for c in cameras if not c.get("demo")]
+    print("Na pagina do yi-hack de cada camera, abra MQTT e preencha:\n"
+          f"  Enabled: ligado\n  Server IP: {ip_do_hub()}\n  Server Port: 1883\n  TLS: 0\n"
+          f"  Username: camera\n  Password: {seg['mqtt_camera']}\n"
+          "  Client ID e Topics Prefix: o nome da camera (diferente em cada uma)\n"
+          "Deixe o resto como esta, salve e reinicie a camera.\n")
+    print("Nomes: " + (", ".join(reais) or "nenhuma camera real no cameras.toml ainda"))
+
+
 def configurar(hub, cameras):
     saida = RAIZ / "gerado"
     saida.mkdir(exist_ok=True)
@@ -126,8 +239,13 @@ def configurar(hub, cameras):
         (saida / nome).write_text(json.dumps(dados, indent=2) + "\n", encoding="utf-8")
         # Legivel pelo usuario do container; a pasta 0700 protege no notebook.
         (saida / nome).chmod(0o644)
+    (RAIZ / "estado").mkdir(exist_ok=True)
+    seg = ler_segredos()
+    if seg:
+        configurar_alertas(hub, cameras, seg, saida)
     (RAIZ / ".env").write_text(
-        f"HUB_UID={os.getuid()}\nHUB_GID={os.getgid()}\nHUB_GRAVACOES={pasta}\n")
+        f"HUB_UID={os.getuid()}\nHUB_GID={os.getgid()}\nHUB_GRAVACOES={pasta}\n"
+        f"COMPOSE_PROFILES={'alertas' if seg else ''}\n")
     print(f"Configuracao gerada para {len(cameras)} camera(s).")
 
 
@@ -194,16 +312,26 @@ def limpar(hub, livre=None):
 
 
 def main(args):
-    if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url"):
+    if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url",
+                                         "telegram", "mqtt"):
         print(__doc__)
         return 2
     if args[0] == "iniciar":
         iniciar()
         return 0
     try:
+        if args[0] == "telegram":
+            telegram()
+            return 0
         hub, cameras = carregar()
+        if args[0] == "mqtt":
+            mostrar_mqtt(cameras)
+            return 0
     except Erro as e:
         print(f"ERRO: {e}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nCancelado.")
         return 1
     if args[0] == "configurar":
         configurar(hub, cameras)

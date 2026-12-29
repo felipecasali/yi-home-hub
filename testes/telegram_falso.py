@@ -1,0 +1,51 @@
+"""Imita a API do Telegram: guarda os envios e entrega comandos escritos em ENTRADA."""
+import json
+import re
+import sys
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PASTA = Path(sys.argv[1])
+ENTRADA, SAIDA, CAIU = PASTA / "entrada.txt", PASTA / "saida.txt", PASTA / "caiu"
+
+
+class Api(BaseHTTPRequestHandler):
+    def do_POST(self):
+        corpo = self.rfile.read(int(self.headers["Content-Length"]))
+        metodo = self.path.rsplit("/", 1)[1]
+        campos = {n.decode(): v.decode() for n, v in re.findall(
+            rb'name="(\w+)"\r\n\r\n(.*?)\r\n--', corpo, re.S)}
+        codigo, r = 200, {}
+        if CAIU.exists():
+            codigo, r = 502, {}
+        elif metodo == "getMe":
+            r = {"username": "HubTesteBot"}
+        elif metodo == "getUpdates":
+            fim = time.time() + min(int(campos["timeout"]), 2)
+            while True:
+                linhas = ENTRADA.read_text().splitlines() if ENTRADA.exists() else []
+                r = [{"update_id": i + 1, "message": {
+                    "chat": {"id": -42, "title": "Casa"}, "text": t}}
+                    for i, t in enumerate(linhas) if i + 1 >= int(campos["offset"])]
+                if r or time.time() > fim:
+                    break
+                time.sleep(0.2)
+        else:
+            foto = re.search(rb"image/jpeg\r\n\r\n(\xff\xd8.*\xff\xd9)", corpo, re.S)
+            if foto:
+                (PASTA / "foto.jpg").write_bytes(foto[1])
+            texto = campos.get("text") or campos.get("caption")
+            with SAIDA.open("a") as f:
+                f.write(f"{campos['chat_id']} {'FOTO' if foto else 'TEXTO'} {texto!r}\n")
+        dados = json.dumps({"ok": codigo == 200, "result": r}).encode()
+        self.send_response(codigo)
+        self.send_header("Content-Length", str(len(dados)))
+        self.end_headers()
+        self.wfile.write(dados)
+
+    def log_message(self, *a):
+        pass
+
+
+ThreadingHTTPServer(("127.0.0.1", 8099), Api).serve_forever()

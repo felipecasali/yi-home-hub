@@ -3,3 +3,6 @@ cameras.toml
 gerado/
 gravacoes/
 __pycache__/
+segredos.json
+estado/
+__pycache__/

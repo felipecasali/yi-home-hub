@@ -28,16 +28,37 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 
 As gravações são apagadas após `dias_gravacao` dias, ou antes se o disco ficar com menos de `espaco_livre_gb`.
 
+## Alertas no Telegram
+
+O hub manda uma foto quando uma câmera detecta movimento e avisa quando uma câmera fica sem imagem por mais de dois minutos.
+
+1. Rode `./hub.py telegram` e siga as instruções: criar o bot, criar o grupo, mandar o código.
+2. Rode `./instalar.sh`. O grupo recebe "Hub ligado".
+3. Rode `./hub.py mqtt` e preencha o que ele mostrar na página MQTT de cada câmera. O **Client ID** e o **Topics Prefix** são o nome da câmera, diferente em cada uma.
+
+No grupo: `/fotos`, `/status`, `/ligar`, `/auto`, `/desligar`. Quem estiver no grupo recebe as fotos e pode desligar os avisos.
+
+O horário e o intervalo entre avisos ficam em `[alertas]`, no `cameras.toml`. Quem já tinha o arquivo pode incluir:
+
+```toml
+[alertas]
+horario = "22:00-06:00"
+intervalo_segundos = 120
+```
+
+**Limite:** se o hub ficar sem energia ou sem internet, ele não consegue avisar na hora. O silêncio não garante que está tudo bem.
+
 ## Cuidados
 
 - Não abra a porta 1984 no roteador. A página do hub não usa criptografia.
-- O `cameras.toml` e a pasta `gerado/` têm senhas. O Git já os ignora.
+- O `cameras.toml`, o `segredos.json` e a pasta `gerado/` têm senhas. O Git já os ignora.
 
 ## Ainda não faz
 
-Detecção de pessoas, aviso no celular e cópia das gravações fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
+Detecção de pessoas pelo hub, aviso quando o próprio hub cai e cópia das gravações fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
 
 ## Testes
 
 - `python3 -m unittest discover testes`: regras de configuração e limpeza.
 - `testes/simular.sh`: sobe o hub com duas câmeras simuladas. Precisa de Docker e ffmpeg.
+- `testes/simular_alertas.sh`: testa os alertas com um Telegram falso.

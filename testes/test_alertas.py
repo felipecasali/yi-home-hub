@@ -1,0 +1,112 @@
+import sys
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import alertas  # noqa: E402
+import hub  # noqa: E402
+
+CFG = {"token": "1:x", "chat": -5, "mqtt_senha": "", "usuario": "hub", "senha": "x",
+       "horario": "22:00-06:00", "intervalo_segundos": 120, "tolerancia_segundos": 0,
+       "cameras": [{"nome": "sala", "gravar": "alta", "demo": False}]}
+
+
+def hora(texto):
+    return datetime.fromisoformat(f"2026-12-29 {texto}").timestamp()
+
+
+class Testes(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
+        self.a = self.novo()
+
+    def novo(self, **k):
+        return alertas.Alertas({**CFG, **k}, self.dir, self.dir)
+
+    def textos(self):
+        return [self.a.saida.get()[0] for _ in range(self.a.saida.qsize())]
+
+    def test_horario_que_passa_da_meia_noite(self):
+        for h, esperado in (("21:59", 0), ("22:00", 1), ("03:00", 1), ("06:00", 0), ("12:00", 0)):
+            self.a.ultimo.clear()
+            antes = self.a.fotos.qsize()
+            self.a.evento("sala", "human", hora(h))
+            self.assertEqual(self.a.fotos.qsize() - antes, esperado, h)
+
+    def test_intervalo_e_por_tipo(self):
+        for seg, tipo in (("00", "motion_start"), ("30", "motion_start"), ("40", "human")):
+            self.a.evento("sala", tipo, hora(f"23:00:{seg}"))
+        self.assertEqual(self.a.fotos.qsize(), 2)  # pessoa nao espera o intervalo do movimento
+        self.a.evento("sala", "motion_start", hora("23:02:01"))
+        self.assertEqual(self.a.fotos.qsize(), 3)
+
+    def test_ignora_mensagem_retida_desconhecida_e_de_outra_camera(self):
+        self.a.comando("/ligar")
+        for topico, msg, retida in (("sala/motion_detection", "motion_start", True),
+                                    ("sala/motion_detection", "motion_stop", False),
+                                    ("outra/motion_detection", "motion_start", False)):
+            self.a.ao_receber(topico, msg, retida)
+        self.assertTrue(self.a.fotos.empty())
+        self.a.ao_receber("sala/motion_detection", "motion_start", False)
+        self.assertEqual(self.a.fotos.qsize(), 1)
+
+    def test_modo_sobrevive_a_reinicio_e_troca_de_grupo_zera(self):
+        self.a.comando("/desligar@MeuBot")
+        self.assertFalse(self.novo().ativo(datetime(2026, 12, 29, 23)))
+        self.assertTrue(self.novo(chat=-6).ativo(datetime(2026, 12, 29, 23)))
+        self.a.comando("/ligar")
+        self.assertTrue(self.novo().ativo(datetime(2026, 12, 29, 12)))
+
+    def test_problema_avisa_uma_vez_e_avisa_a_volta_mesmo_desligado(self):
+        self.a.comando("/desligar")
+        self.textos()
+        self.a.tem_imagem = lambda n: False
+        self.a.conferir()
+        self.a.conferir()
+        self.a.tem_imagem = lambda n: True
+        self.a.conectadas["sala"] = True
+        self.a.conferir()
+        t = self.textos()
+        self.assertEqual(len(t), 2)
+        self.assertIn("sem imagem", t[0])
+        self.assertIn("voltou", t[1])
+
+    def test_so_obedece_ao_grupo_configurado(self):
+        self.a.proximo = 0
+        self.a.tg.chamar = lambda *x, **k: [
+            {"update_id": 7, "message": {"chat": {"id": 99}, "text": "/desligar"}},
+            {"update_id": 8, "edited_message": {}}]
+        self.a.tarefa_comandos()
+        self.assertEqual((self.a.estado["modo"], self.a.proximo), ("auto", 9))
+
+    def test_grupo_que_virou_supergrupo(self):
+        enviados = []
+
+        def chamar(metodo, campos, foto=None, espera=0):
+            enviados.append(campos["chat_id"])
+            if campos["chat_id"] == -5:
+                raise alertas.ErroTelegram(400, "x", {"migrate_to_chat_id": -100})
+        self.a.tg.chamar = chamar
+        self.a.avisar("oi")
+        self.a.tarefa_saida()
+        self.assertEqual(enviados, [-5, -100])
+        self.assertEqual(self.novo().estado["chat"], -100)
+
+    def test_configuracao_de_horario_invalida(self):
+        arq = Path(self.dir) / "c.toml"
+        for h, ok in (("22:00-06:00", True), ("22h-6h", False), ("25:00-06:00", False)):
+            arq.write_text(f'[hub]\nsenha="x"\n[alertas]\nhorario="{h}"\n'
+                           '[[camera]]\nnome="demo"\ndemo=true\n')
+            if ok:
+                self.assertEqual(hub.carregar(arq)[0]["alertas"]["horario"], h)
+            else:
+                with self.assertRaises(hub.Erro):
+                    hub.carregar(arq)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -8,6 +8,10 @@ dias_gravacao = 7               # apaga gravacoes mais antigas que isso
 espaco_livre_gb = 20            # apaga as mais antigas se o disco ficar abaixo disso
 pasta_gravacoes = "gravacoes"   # pode ser um disco USB, ex: "/mnt/disco/gravacoes"
 
+[alertas]                       # so valem depois de ./hub.py telegram
+horario = "sempre"              # ou, por exemplo, "22:00-06:00"
+intervalo_segundos = 120        # espera minima entre avisos da mesma camera
+
 # Camera de demonstracao: valida o hub sem camera real. Apague este bloco depois.
 [[camera]]
 nome = "demo"

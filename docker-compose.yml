@@ -16,3 +16,29 @@ services:
       - ./gerado/mediamtx.yml:/mediamtx.yml:ro
       - ${HUB_GRAVACOES}:/gravacoes
       - /etc/localtime:/etc/localtime:ro
+
+  # Os dois abaixo so ligam depois de ./hub.py telegram.
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    profiles: [alertas]
+    network_mode: host
+    restart: unless-stopped
+    user: "${HUB_UID}:${HUB_GID}"
+    volumes:
+      - ./gerado/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./gerado/senhas:/mosquitto/config/senhas:ro
+      - ./gerado/acl:/mosquitto/config/acl:ro
+
+  alertas:
+    image: python:3.13-alpine
+    profiles: [alertas]
+    network_mode: host
+    restart: unless-stopped
+    user: "${HUB_UID}:${HUB_GID}"
+    command: ["python3", "/alertas.py", "/alertas.json"]
+    volumes:
+      - ./alertas.py:/alertas.py:ro
+      - ./gerado/alertas.json:/alertas.json:ro
+      - ./estado:/estado
+      - ${HUB_GRAVACOES}:/gravacoes:ro
+      - /etc/localtime:/etc/localtime:ro
