@@ -104,7 +104,7 @@ espera 40 "VIDEO.*Movimento: quintal"
 MEDIDAS=$(ffprobe -v error -show_entries stream=codec_name,width:format=duration -of csv=p=0 tg/clipe.mp4 | tr '\n' ' ')
 echo "clipe do quintal: $MEDIDAS"
 [[ "$MEDIDAS" =~ ^h264,1280.*aac.*\ (29|30|31)\. ]] || { echo "FALHA: clipe errado"; exit 1; }
-[ -z "$(ffmpeg -v error -i tg/clipe.mp4 -f null - 2>&1)" ] || { echo "FALHA: clipe com defeito"; exit 1; }
+[ -z "$(ffmpeg -v error -y -i tg/clipe.mp4 -f rawvideo /dev/null 2>&1)" ] || { echo "FALHA: clipe com defeito"; exit 1; }
 camera porta status online -r
 camera sala motion_detection motion_start
 espera 25 "FOTO.*Movimento: sala"
