@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./gerado/go2rtc.yaml:/config/go2rtc.yaml:ro
+      - ./pagina:/pagina:ro
 
   mediamtx:
     image: bluenviron/mediamtx:1.23.0

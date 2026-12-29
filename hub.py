@@ -91,7 +91,8 @@ def url_rtsp(c, qualidade):
 def config_go2rtc(hub, cameras):
     # JSON tambem e YAML valido, e escapa qualquer caractere das senhas.
     return {
-        "api": {"listen": f":{PORTA}", "username": hub["usuario"], "password": hub["senha"]},
+        "api": {"listen": f":{PORTA}", "username": hub["usuario"], "password": hub["senha"],
+                "static_dir": "/pagina"},
         "rtsp": {"listen": "127.0.0.1:8554"},
         "streams": {c["nome"]: DEMO if c.get("demo") else url_rtsp(c, "baixa")
                     for c in cameras},
@@ -131,8 +132,7 @@ def configurar(hub, cameras):
 
 
 def url_tela(cameras):
-    return f"http://localhost:{PORTA}/stream.html?" + "&".join(
-        f"src={c['nome']}" for c in cameras) + ("&width=600px" if len(cameras) > 1 else "")
+    return f"http://localhost:{PORTA}/?" + "&".join(f"src={c['nome']}" for c in cameras)
 
 
 def quadro_ao_vivo(hub, nome):

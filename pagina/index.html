@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Câmeras</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px system-ui, sans-serif; }
+  #grade { display: grid; min-height: 100%; gap: 4px; place-content: center; }
+  .camera { position: relative; aspect-ratio: 16 / 9; background: #161616; overflow: hidden;
+            padding: 0; border: 0; color: inherit; font: inherit; cursor: pointer; }
+  .camera:focus-visible { outline: 3px solid #6cb2ff; outline-offset: -3px; }
+  camera-ao-vivo, camera-ao-vivo video { display: block; width: 100%; height: 100%; }
+  .camera video { object-fit: contain; pointer-events: none; }
+  .nome { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 4px;
+          background: rgb(0 0 0 / .65); }
+  .aviso { position: absolute; inset: 0; display: grid; place-content: center; background: rgb(60 0 0 / .8);
+           font-weight: 600; }
+  .camera:not(.parada) .aviso { display: none; }
+  .ampliada .camera:not(.foco) { display: none; }
+  #vazio { padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="grade"></main>
+<script type="module">
+import {VideoRTC} from './video-rtc.js';
+
+const PROPORCAO = 16 / 9, VAO = 4, SEM_IMAGEM_MS = 15000;
+const grade = document.getElementById('grade');
+
+customElements.define('camera-ao-vivo', class extends VideoRTC {
+  oninit() {
+    super.oninit();
+    this.video.controls = false;
+    this.video.muted = true;
+  }
+});
+
+// Escolhe o numero de colunas que deixa as imagens maiores sem sair da tela.
+function organizar() {
+  const n = grade.classList.contains('ampliada') ? 1 : grade.children.length;
+  if (!n) return;
+  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  let colunas = 1, largura = W;
+  if (n === 1 || W > H) {
+    largura = 0;
+    for (let c = 1; c <= n; c++) {
+      const linhas = Math.ceil(n / c);
+      const l = Math.min((W - VAO * (c - 1)) / c, (H - VAO * (linhas - 1)) / linhas * PROPORCAO);
+      if (l > largura) { largura = l; colunas = c; }
+    }
+  }  // Celular em pe: uma coluna, com rolagem.
+  grade.style.gridTemplateColumns = `repeat(${colunas}, ${Math.floor(largura)}px)`;
+}
+
+function criar(nome) {
+  const caixa = document.createElement('button');
+  caixa.className = 'camera';
+  caixa.setAttribute('aria-label', `Ampliar ou reduzir ${nome}`);
+  const video = document.createElement('camera-ao-vivo');
+  video.src = new URL('api/ws?src=' + encodeURIComponent(nome), location.href);
+  const rotulo = document.createElement('span');
+  rotulo.className = 'nome';
+  rotulo.textContent = nome;
+  const aviso = document.createElement('span');
+  aviso.className = 'aviso';
+  aviso.textContent = 'Sem imagem';
+  caixa.append(video, aviso, rotulo);
+  caixa.onclick = () => {
+    const ampliar = !grade.classList.contains('ampliada');
+    grade.classList.toggle('ampliada', ampliar);
+    caixa.classList.toggle('foco', ampliar);
+    if (video.video) video.video.muted = !ampliar;  // Som so na camera ampliada.
+    organizar();
+    if (!ampliar) caixa.scrollIntoView({block: 'nearest'});
+  };
+
+  // Um video parado parece uma cena calma: avisa quando nao chegam quadros novos.
+  let ultimo = -1, desde = Date.now();
+  setInterval(() => {
+    const v = video.video;
+    const quadros = v?.getVideoPlaybackQuality?.().totalVideoFrames ?? v?.currentTime ?? 0;
+    if (document.hidden || caixa.offsetParent === null) {
+      // Fora da tela nao chegam quadros; quem ja estava sem imagem continua assim.
+      if (!caixa.classList.contains('parada')) desde = Date.now();
+      return;
+    }
+    if (quadros !== ultimo) { ultimo = quadros; desde = Date.now(); }
+    caixa.classList.toggle('parada', Date.now() - desde > SEM_IMAGEM_MS);
+  }, 1000);
+  return caixa;
+}
+
+async function iniciar() {
+  let nomes = new URLSearchParams(location.search).getAll('src');
+  if (!nomes.length) {
+    try {
+      const r = await fetch('api/streams');
+      if (!r.ok) throw new Error(r.status);
+      nomes = Object.keys(await r.json());
+    } catch {
+      grade.innerHTML = '<p id="vazio">Sem conexão com o hub. Tentando de novo...</p>';
+      setTimeout(iniciar, 5000);
+      return;
+    }
+  }
+  grade.replaceChildren(...nomes.map(criar));
+  organizar();
+}
+
+addEventListener('resize', organizar);
+addEventListener('keydown', e => {
+  if (e.key === 'Escape') grade.querySelector('.foco')?.click();
+});
+iniciar();
+</script>
+</body>
+</html>
