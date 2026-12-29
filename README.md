@@ -47,7 +47,15 @@ horario = "22:00-06:00"
 intervalo_segundos = 120
 ```
 
-**Limite:** se o hub ficar sem energia ou sem internet, ele não consegue avisar na hora. O silêncio não garante que está tudo bem.
+### Aviso quando o hub some
+
+Sem luz ou internet, o hub não consegue avisar. Para isso ele manda um sinal por minuto ao [Healthchecks.io](https://healthchecks.io), que avisa o mesmo grupo quando os sinais param.
+
+1. Crie uma conta e um check com **Period** de 1 minuto e **Grace Time** de 5 minutos.
+2. Em **Integrations**, inclua o Telegram: coloque o bot deles no grupo, mande `/start@HealthchecksBot` e abra o link que ele responder.
+3. Rode `./hub.py vigia`, cole o endereço do check (`https://hc-ping.com/...`) e rode `./instalar.sh`.
+
+O serviço só recebe o sinal e o endereço de internet da casa, nunca imagens. O `/status` mostra se o vigia está funcionando.
 
 ## Cuidados
 
@@ -56,7 +64,7 @@ intervalo_segundos = 120
 
 ## Ainda não faz
 
-Detecção de pessoas pelo hub, aviso quando o próprio hub cai e cópia das gravações fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
+Detecção de pessoas pelo hub e cópia das gravações fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
 
 ## Testes
 

@@ -96,6 +96,13 @@ class Testes(unittest.TestCase):
         self.assertEqual(enviados, [-5, -100])
         self.assertEqual(self.novo().estado["chat"], -100)
 
+    def test_sinal_ao_vigia_so_quando_saudavel(self):
+        self.assertFalse(self.a.saudavel())
+        self.a.ao_conectar()
+        self.assertTrue(self.a.saudavel())
+        self.a.conferido -= 700  # a conferencia das cameras travou
+        self.assertFalse(self.a.saudavel())
+
     def test_configuracao_de_horario_invalida(self):
         arq = Path(self.dir) / "c.toml"
         for h, ok in (("22:00-06:00", True), ("22h-6h", False), ("25:00-06:00", False)):

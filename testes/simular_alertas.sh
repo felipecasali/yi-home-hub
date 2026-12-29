@@ -44,23 +44,26 @@ echo "$C" >> tg/entrada.txt
 wait $!
 espera 5 "Este grupo vai receber"
 
+echo http://127.0.0.1:8099/vigia | VIGIA_PADRAO='http://127.*' python3 hub.py vigia >/dev/null
 python3 hub.py configurar
 [ "$(stat -c %a segredos.json gerado/alertas.json gerado/senhas | sort -u)" = 600 ]
 SENHA=$(python3 -c 'import json;print(json.load(open("segredos.json"))["mqtt_camera"])')
 python3 - <<'P'
 import json
 c = json.load(open("gerado/alertas.json"))
-c.update(api="http://127.0.0.1:8099", conferir_segundos=1, tolerancia_segundos=4)
+c.update(api="http://127.0.0.1:8099", conferir_segundos=1, tolerancia_segundos=4, vigia_segundos=1)
 json.dump(c, open("gerado/alertas.json", "w"))
 P
 docker compose up -d >/dev/null 2>&1
 espera 30 "Hub ligado"
 espera 30 "porta está sem imagem"
+sinais() { wc -l < tg/sinais.txt; }
+[ "$(sinais)" -gt 2 ] && echo "ok: sinal de vida"
 
 camera porta status online -r
 camera sala motion_detection motion_start
 espera 25 "FOTO.*Movimento: sala"
-echo /status >> tg/entrada.txt; espera 25 "porta: SEM IMAGEM, avisa movimento"
+echo /status >> tg/entrada.txt; espera 25 "porta: SEM IMAGEM, avisa movimento.*Vigia externo: funcionando"
 echo /desligar >> tg/entrada.txt; espera 10 "DESLIGADOS"
 camera sala motion_detection human; sleep 2
 if grep -q Pessoa tg/saida.txt; then echo "FALHA: avisou desligado"; exit 1; fi
@@ -72,7 +75,10 @@ if grep -q Pessoa tg/saida.txt; then exit 1; fi
 rm tg/caiu; espera 20 "FOTO.*Pessoa: sala"
 
 # O broker reinicia e os alertas se religam; senha errada e recusada.
-docker compose restart -t 1 mosquitto >/dev/null 2>&1; sleep 7
+docker compose stop -t 1 mosquitto >/dev/null 2>&1; sleep 1; A=$(sinais); sleep 3
+[ "$(sinais)" = "$A" ] && echo "ok: sem MQTT, para de dar sinal"
+docker compose start mosquitto >/dev/null 2>&1; sleep 7
+[ "$(sinais)" -gt "$A" ] && echo "ok: o sinal volta sozinho"
 camera sala motion_detection animal; espera 20 "FOTO.*Animal: sala"
 if SENHA=errada camera sala motion_detection vehicle 2>/dev/null; then echo "FALHA: aceitou senha errada"; exit 1; fi
 if docker compose exec -T mosquitto mosquitto_sub -u camera -P "$SENHA" -t '#' -W 2 2>/dev/null | grep .; then

@@ -73,6 +73,15 @@ class Telegram:
             raise OSError("resposta invalida") from e
 
 
+def sinal(url):
+    """Avisa o vigia externo que o hub esta vivo. Devolve se ele recebeu."""
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            return r.status == 200
+    except OSError:
+        return False
+
+
 # ---------------------------------------------------------------- MQTT
 
 def _texto(s):
@@ -168,6 +177,9 @@ class Alertas:
         self.ultimo = {}      # (camera, tipo) -> momento do ultimo aviso
         self.conectadas = {}  # camera -> True/False, conforme ela diz ao MQTT
         self.problemas = {}   # (camera, problema) -> [desde, ja avisado]
+        self.ouvindo = False  # ligado ao MQTT, ou seja, apto a receber movimento
+        self.conferido = time.time()
+        self.sinal_ok = None  # momento do ultimo sinal recebido pelo vigia externo
         self.fotos = queue.Queue(maxsize=50)
         self.saida = queue.Queue(maxsize=200)
 
@@ -198,6 +210,7 @@ class Alertas:
 
     def ao_conectar(self):
         self.conectadas.clear()
+        self.ouvindo = True
         log("Ouvindo as cameras")
 
     def ao_receber(self, topico, mensagem, retida):
@@ -304,6 +317,7 @@ class Alertas:
                     partes.append("avisa movimento" if self.conectadas.get(nome)
                                   else "NÃO avisa movimento")
                 linhas.append(f"{nome}: {', '.join(partes)}")
+            linhas.append(self.descrever_vigia())
             self.avisar("\n".join(linhas))
         elif cmd == "/fotos":
             hora = datetime.now().strftime("%d/%m %H:%M:%S")
@@ -319,6 +333,7 @@ class Alertas:
             ouvir_mqtt("127.0.0.1", 1883, "hub", self.cfg["mqtt_senha"],
                        ["+/motion_detection", "+/status"], self.ao_conectar, self.ao_receber)
         finally:
+            self.ouvindo = False
             self.conectadas.clear()
 
     def tarefa_fotos(self):
@@ -359,6 +374,30 @@ class Alertas:
     def tarefa_saude(self):
         time.sleep(self.cfg["conferir_segundos"])
         self.conferir()
+        self.conferido = time.time()
+
+    def saudavel(self):
+        """So da sinal de vida se o hub ainda consegue perceber algo errado."""
+        return self.ouvindo and time.time() - self.conferido < 600
+
+    def tarefa_vigia(self):
+        if self.saudavel():
+            if sinal(self.cfg["vigia"]):
+                if not self.sinal_ok:
+                    log("O vigia externo recebeu o sinal")
+                self.sinal_ok = time.time()
+            else:
+                log("O vigia externo nao recebeu o sinal")
+        else:
+            log("Sem sinal ao vigia: o hub nao esta ouvindo as cameras")
+        time.sleep(self.cfg.get("vigia_segundos", 60))
+
+    def descrever_vigia(self):
+        if not self.cfg.get("vigia"):
+            return "Vigia externo: não configurado"
+        if self.sinal_ok and time.time() - self.sinal_ok < 180:
+            return "Vigia externo: funcionando"
+        return "Vigia externo: SEM SINAL"
 
     def rodar(self):
         self.proximo = 0
@@ -372,9 +411,11 @@ class Alertas:
                     time.sleep(5)
 
         self.avisar("🟢 Hub ligado. " + self.descrever_modo() + "\n\n" + AJUDA)
-        threads = [threading.Thread(target=repetir, args=(t,), daemon=True) for t in (
-            self.tarefa_mqtt, self.tarefa_fotos, self.tarefa_saida, self.tarefa_comandos,
-            self.tarefa_saude)]
+        tarefas = [self.tarefa_mqtt, self.tarefa_fotos, self.tarefa_saida, self.tarefa_comandos,
+                   self.tarefa_saude]
+        if self.cfg.get("vigia"):
+            tarefas.append(self.tarefa_vigia)
+        threads = [threading.Thread(target=repetir, args=(t,), daemon=True) for t in tarefas]
         for t in threads:
             t.start()
         for t in threads:

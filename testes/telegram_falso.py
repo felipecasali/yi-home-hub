@@ -12,6 +12,15 @@ ENTRADA, SAIDA, CAIU = PASTA / "entrada.txt", PASTA / "saida.txt", PASTA / "caiu
 
 
 class Api(BaseHTTPRequestHandler):
+    def do_GET(self):  # Faz o papel do vigia externo.
+        caiu = CAIU.exists()
+        if not caiu:
+            with (PASTA / "sinais.txt").open("a") as f:
+                f.write(self.path + "\n")
+        self.send_response(502 if caiu else 200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_POST(self):
         corpo = self.rfile.read(int(self.headers["Content-Length"]))
         metodo = self.path.rsplit("/", 1)[1]

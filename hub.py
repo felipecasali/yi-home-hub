@@ -3,6 +3,7 @@
 
 Uso: ./hub.py iniciar | configurar | verificar | limpar | url
      ./hub.py telegram   liga os alertas a um grupo do Telegram
+     ./hub.py vigia      liga o aviso de fora da casa, para quando o hub sumir
      ./hub.py mqtt       mostra o que preencher na pagina MQTT de cada camera
 """
 import base64
@@ -223,7 +224,7 @@ def configurar_alertas(hub, cameras, seg, saida):
     escrever_privado(saida / "alertas.json", json.dumps({
         "token": seg["token"], "chat": seg["chat"], "mqtt_senha": seg["mqtt_hub"],
         "usuario": hub["usuario"], "senha": hub["senha"], **hub["alertas"],
-        "conferir_segundos": 30, "tolerancia_segundos": 120,
+        "vigia": seg.get("vigia", ""), "conferir_segundos": 30, "tolerancia_segundos": 120,
         "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "demo": bool(c.get("demo"))}
                     for c in cameras]}, indent=2) + "\n")
 
@@ -265,6 +266,25 @@ def telegram():
     escrever_privado(RAIZ / "segredos.json", json.dumps(seg, indent=2) + "\n")
     print(f"\nPronto: os alertas vao para \"{chat.get('title') or 'a conversa com o bot'}\".\n"
           "Agora rode ./instalar.sh para ligar.")
+
+
+def vigia():
+    """Guarda o endereco do Healthchecks.io, que avisa quando o hub para de dar sinal."""
+    seg = ler_segredos()
+    if not seg:
+        raise Erro("Ligue os alertas antes: ./hub.py telegram")
+    print("Cole o endereco do seu check no Healthchecks.io, como https://hc-ping.com/...\n"
+          "Para desligar o vigia, so aperte Enter.\n")
+    url = input("Endereco: ").strip()
+    if url:
+        padrao = os.environ.get("VIGIA_PADRAO", r"https://hc-ping\.com/[0-9a-fA-F-]{36}")
+        if not re.fullmatch(padrao, url):
+            raise Erro("O endereco deve ser https://hc-ping.com/ seguido do codigo do check.")
+        if not alertas.sinal(url):
+            raise Erro("O Healthchecks.io nao aceitou o sinal. Confira o endereco e a internet.")
+    seg["vigia"] = url
+    escrever_privado(RAIZ / "segredos.json", json.dumps(seg, indent=2) + "\n")
+    print(("\nSinal recebido." if url else "\nVigia desligado.") + " Agora rode ./instalar.sh.")
 
 
 def ip_do_hub():
@@ -377,7 +397,7 @@ def limpar(hub, livre=None):
 
 def main(args):
     if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url",
-                                         "telegram", "mqtt"):
+                                         "telegram", "mqtt", "vigia"):
         print(__doc__)
         return 2
     if args[0] == "iniciar":
@@ -386,6 +406,9 @@ def main(args):
     try:
         if args[0] == "telegram":
             telegram()
+            return 0
+        if args[0] == "vigia":
+            vigia()
             return 0
         hub, cameras = carregar()
         if args[0] == "mqtt":
