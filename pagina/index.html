@@ -18,10 +18,14 @@
            font-weight: 600; }
   .camera:not(.parada) .aviso { display: none; }
   .ampliada .camera:not(.foco) { display: none; }
+  #historico { position: fixed; top: 10px; right: 10px; z-index: 2; padding: 10px 14px; border-radius: 6px;
+               background: rgb(0 0 0 / .65); color: #fff; text-decoration: none; }
+  #historico:focus-visible { outline: 3px solid #6cb2ff; }
   #vazio { padding: 24px; text-align: center; }
 </style>
 </head>
 <body>
+<a id="historico" href="historico.html">Gravações</a>
 <main id="grade"></main>
 <script type="module">
 import {VideoRTC} from './video-rtc.js';
@@ -72,6 +76,8 @@ function criar(nome) {
     grade.classList.toggle('ampliada', ampliar);
     caixa.classList.toggle('foco', ampliar);
     if (video.video) video.video.muted = !ampliar;  // Som so na camera ampliada.
+    document.getElementById('historico').href =
+      'historico.html' + (ampliar ? '?camera=' + encodeURIComponent(nome) : '');
     organizar();
     if (!ampliar) caixa.scrollIntoView({block: 'nearest'});
   };

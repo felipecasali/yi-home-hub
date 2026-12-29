@@ -76,6 +76,18 @@ COOKIE=$(curl -s --noproxy "$IP" -o /dev/null -D - -u 'hub:teste-á#1' "http://$
 curl -s --noproxy "$IP" -D - "http://$IP:1984/" | { ! grep -i set-cookie; }
 [ "$(ws -b "$COOKIE")" = 101 ] && [ "$(ws)" = 401 ] && [ "$(ws -b "${COOKIE}x")" = 401 ]
 echo "Login unico: OK"
+
+# Historico: lista e trecho de video so com senha, e o MediaMTX nao aparece na rede.
+H="http://$IP:1984/historico"
+ARQ=$(curl -s --noproxy "$IP" -b "$COOKIE" "$H/arquivos/entrada/" | grep -o '20[0-9_-]*[Z+-][0-9]*\.mp4' | head -1)
+DE=$(date -u -d "${ARQ:0:10} $(echo "${ARQ:11:8}" | tr - :) $(echo "$ARQ" | sed -E 's/.*_([^_]*)\.mp4/\1/') + 2 sec" +%FT%TZ)
+curl -s --noproxy "$IP" -b "$COOKIE" -o trecho.mp4 "$H/video?path=entrada&start=$DE&duration=5&format=mp4"
+[ "$(ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 trecho.mp4)" = h264 ]
+for u in arquivos/ eventos/x.txt "video?path=entrada&start=$DE&duration=5"; do
+  [ "$(curl -s --noproxy "$IP" -o /dev/null -w '%{http_code}' "$H/$u")" = 401 ]
+done
+if curl -s --noproxy "$IP" -m 3 "http://$IP:9996/" >/dev/null; then echo "FALHA: 9996 aberta na rede"; exit 1; fi
+echo "Historico: OK"
 if curl -s --noproxy "$IP" -m 3 "http://$IP:1985/" >/dev/null; then echo "FALHA: 1985 aberta na rede"; exit 1; fi
 
 # Uma camera que cai precisa ser denunciada.

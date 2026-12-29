@@ -44,6 +44,14 @@ class Testes(unittest.TestCase):
         self.a.evento("sala", "motion_start", hora("23:02:01"))
         self.assertEqual(self.a.fotos.qsize(), 3)
 
+    def test_anota_movimento_mesmo_desligado(self):
+        self.a.comando("/desligar")
+        for s in ("00", "10", "30"):
+            self.a.evento("sala", "human", hora(f"12:00:{s}"))
+        self.assertTrue(self.a.fotos.empty())
+        linhas = (Path(self.dir) / "eventos/2026-12-29.txt").read_text().splitlines()
+        self.assertEqual([x.split()[1:] for x in linhas], [["sala", "human"]] * 2)
+
     def test_ignora_mensagem_retida_desconhecida_e_de_outra_camera(self):
         self.a.comando("/ligar")
         for topico, msg, retida in (("sala/motion_detection", "motion_start", True),

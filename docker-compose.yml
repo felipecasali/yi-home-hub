@@ -18,6 +18,8 @@ services:
     volumes:
       - ./gerado/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./gerado/senha_hub:/etc/nginx/senha_hub:ro
+      - ./estado/eventos:/eventos:ro
+      - ${HUB_GRAVACOES}:/gravacoes:ro
 
   mediamtx:
     image: bluenviron/mediamtx:1.23.0

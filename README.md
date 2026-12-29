@@ -36,7 +36,8 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Entrar sem repetir a senha | O login vale 30 dias em cada aparelho. Para desconectar todos, troque a senha no `cameras.toml` e rode `./instalar.sh` |
 | Ampliar uma câmera, com som | Toque ou clique nela; de novo para voltar à grade |
 | Ver só algumas câmeras | Abra `http://<ip-do-notebook>:1984/?src=entrada&src=fundos` |
-| Ver as gravações | Pasta `gravacoes/<camera>/`, um arquivo a cada 10 minutos |
+| Ver as gravações | Botão **Gravações** na tela, ou `/historico.html` no mesmo endereço: escolha a câmera e o dia e toque na linha do tempo. Amarelo é movimento (só com os alertas do Telegram ligados) |
+| Copiar gravações | **Baixar 5 min** na mesma página, ou a pasta `gravacoes/<camera>/`, com um arquivo a cada 10 minutos |
 | Mudar ou incluir câmera | Edite o `cameras.toml` e rode `./instalar.sh` |
 | Saber se está tudo funcionando | `./hub.py verificar` |
 

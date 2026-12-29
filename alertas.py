@@ -202,6 +202,8 @@ class Alertas:
                 self.estado.update(salvo)
         except (OSError, ValueError):
             pass
+        self.eventos = Path(pasta_estado) / "eventos"
+        self.anotado = {}     # (camera, tipo) -> momento da ultima anotacao
         self.ultimo = {}      # (camera, tipo) -> momento do ultimo aviso
         self.conectadas = {}  # camera -> True/False, conforme ela diz ao MQTT
         self.problemas = {}   # (camera, problema) -> [desde, ja avisado]
@@ -259,6 +261,7 @@ class Alertas:
 
     def evento(self, nome, tipo, agora=None):
         agora = agora or time.time()
+        self.anotar(nome, tipo, agora)
         if not self.ativo(datetime.fromtimestamp(agora)):
             return
         if agora - self.ultimo.get((nome, tipo), 0) < self.cfg["intervalo_segundos"]:
@@ -267,6 +270,24 @@ class Alertas:
         hora = datetime.fromtimestamp(agora).strftime("%d/%m %H:%M:%S")
         log(f"{TIPOS[tipo]} em {nome}")
         self._por(self.fotos, (nome, f"🚨 {TIPOS[tipo]}: {nome}\n{hora}"))
+
+    def anotar(self, nome, tipo, agora):
+        """Guarda o movimento para a linha do tempo, mesmo com os avisos desligados."""
+        if agora - self.anotado.get((nome, tipo), 0) < 20:
+            return
+        self.anotado[nome, tipo] = agora
+        dia = datetime.fromtimestamp(agora).strftime("%Y-%m-%d")
+        try:
+            self.eventos.mkdir(exist_ok=True)
+            if not (self.eventos / f"{dia}.txt").exists():
+                validade = agora - (self.cfg.get("dias_gravacao", 7) + 1) * 86400
+                for velho in self.eventos.glob("*.txt"):
+                    if velho.stat().st_mtime < validade:
+                        velho.unlink()
+            with (self.eventos / f"{dia}.txt").open("a") as f:
+                f.write(f"{int(agora)} {nome} {tipo}\n")
+        except OSError as e:
+            log(f"Nao consegui anotar o movimento: {e}")
 
     @staticmethod
     def _por(fila, item):

@@ -118,5 +118,10 @@ camera sala motion_detection animal; espera 20 "FOTO.*Animal: sala"
 if SENHA=errada camera sala motion_detection vehicle 2>/dev/null; then echo "FALHA: aceitou senha errada"; exit 1; fi
 if docker compose exec -T mosquitto mosquitto_sub -u camera -P "$SENHA" -t '#' -W 2 2>/dev/null | grep .; then
   echo "FALHA: a senha das cameras consegue ler"; exit 1; fi
+curl -s "http://127.0.0.1:1984/historico/eventos/$(date +%F).txt" > eventos.txt
+for e in "quintal motion_start" "sala motion_start" "sala human" "sala animal"; do
+  grep -q "^[0-9]* $e$" eventos.txt || { echo "FALHA: sem '$e' na linha do tempo"; cat eventos.txt; exit 1; }
+done
+echo "ok: movimentos na linha do tempo"
 cp tg/foto.jpg "${FOTO:-/dev/null}"
 echo "ALERTAS: TUDO CERTO"

@@ -29,6 +29,7 @@ import alertas
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984          # a que o navegador abre (nginx, com senha)
 PORTA_KASA = 19444    # a primeira EC71; as outras usam as seguintes
+PORTA_HISTORICO = 9996  # interna, do MediaMTX
 PORTA_GO2RTC = 1985   # interna, so neste computador
 CAMINHOS = {
     "yi": {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"},  # com yi-hack
@@ -179,11 +180,18 @@ http {{
     map $http_upgrade $conexao {{ default upgrade; "" close; }}
     server {{
         listen {PORTA};
+        auth_basic $pedir_senha;
+        auth_basic_user_file /etc/nginx/senha_hub;
+        # So sai em resposta autorizada (2xx e 3xx), nunca junto do 401.
+        add_header Set-Cookie "yi_hub={sessao}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax";
+        # Historico: arquivos gravados, movimentos do dia e trecho a partir de um horario.
+        location /historico/arquivos/ {{ alias /gravacoes/; autoindex on; autoindex_format json; }}
+        location /historico/eventos/ {{ alias /eventos/; }}
+        location = /historico/video {{
+            proxy_pass http://127.0.0.1:{PORTA_HISTORICO}/get$is_args$args;
+            proxy_buffering off;
+        }}
         location / {{
-            auth_basic $pedir_senha;
-            auth_basic_user_file /etc/nginx/senha_hub;
-            # So sai em resposta autorizada (2xx e 3xx), nunca junto do 401.
-            add_header Set-Cookie "yi_hub={sessao}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax";
             proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
             proxy_http_version 1.1;
             proxy_set_header Host $http_host;
@@ -217,6 +225,7 @@ def senha_nginx(hub):
 def config_mediamtx(hub, cameras):
     return {
         **{p: False for p in ("rtsp", "rtmp", "hls", "webrtc", "srt", "moq")},
+        "playback": True, "playbackAddress": f"127.0.0.1:{PORTA_HISTORICO}",
         "pathDefaults": {
             "record": True,
             "recordPath": "/gravacoes/%path/%Y-%m-%d_%H-%M-%S-%f_%z",
@@ -261,6 +270,7 @@ def configurar_alertas(hub, cameras, seg, saida):
     escrever_privado(saida / "acl", "user camera\ntopic write #\n\nuser hub\ntopic read #\n")
     escrever_privado(saida / "alertas.json", json.dumps({
         "token": seg["token"], "chat": seg["chat"], "mqtt_senha": seg["mqtt_hub"],
+        "dias_gravacao": hub["dias_gravacao"],
         "usuario": hub["usuario"], "senha": hub["senha"], **hub["alertas"],
         "vigia": seg.get("vigia", ""), "conferir_segundos": 30, "tolerancia_segundos": 120,
         "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "movimento": c["movimento"],
@@ -388,7 +398,7 @@ def configurar(hub, cameras):
         (saida / nome).chmod(0o644)
     escrever_privado(saida / "nginx.conf", config_nginx(sessao_do_hub(hub)))
     escrever_privado(saida / "senha_hub", senha_nginx(hub))
-    (RAIZ / "estado").mkdir(exist_ok=True)
+    (RAIZ / "estado" / "eventos").mkdir(parents=True, exist_ok=True)
     seg = ler_segredos()
     kasas, conta = cameras_kasa(cameras), seg.get("kasa")
     if kasas and not conta:

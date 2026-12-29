@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravações</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0c0d0f; color: #eee; font: 16px system-ui, sans-serif; }
+  main { max-width: 1200px; margin: auto; padding: 10px; }
+  .linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+  button, select, input, a.botao { min-height: 44px; padding: 0 14px; border: 1px solid #444a52; border-radius: 6px;
+    background: #1c1f24; color: #eee; font: inherit; text-decoration: none; display: inline-flex; align-items: center;
+    color-scheme: dark; }
+  button:disabled { opacity: .4; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid #6cb2ff; outline-offset: 1px; }
+  .fim { margin-left: auto; }
+  #tela { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: 62vh; width: 100%; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #aviso { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 16px;
+    background: rgb(0 0 0 / .6); }
+  #aviso:empty { display: none; }
+  #hora { font-size: 1.3em; font-variant-numeric: tabular-nums; min-width: 5.2em; }
+  canvas { display: block; width: 100%; height: 54px; touch-action: none; cursor: pointer; border-radius: 4px; }
+  .rotulo { color: #a9b0b8; font-size: .85em; margin: 10px 0 4px; }
+  #movimentos { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow: auto; }
+  #movimentos button { min-height: 40px; padding: 0 10px; border-color: #7a5a14; }
+</style>
+</head>
+<body>
+<main>
+  <div class="linha">
+    <select id="camera" aria-label="Câmera"></select>
+    <button id="ontem" aria-label="Dia anterior">◀</button>
+    <input id="dia" type="date" aria-label="Dia">
+    <button id="amanha" aria-label="Dia seguinte">▶</button>
+    <a class="botao fim" href="./">Ao vivo</a>
+  </div>
+  <div id="tela"><video id="video" playsinline muted></video><div id="aviso" role="status"></div></div>
+  <div class="linha">
+    <button id="tocar">Tocar</button>
+    <button data-pulo="-60">−1 min</button><button data-pulo="-10">−10 s</button>
+    <button data-pulo="10">+10 s</button><button data-pulo="60">+1 min</button>
+    <button id="veloz" aria-label="Velocidade">1×</button>
+    <button id="som">Ligar som</button>
+    <strong id="hora"></strong>
+    <a class="botao fim" id="baixar">Baixar 5 min</a>
+  </div>
+  <div class="rotulo">O dia inteiro. Azul: gravado. Amarelo: movimento.</div>
+  <canvas id="barraDia" tabindex="0" role="slider" aria-label="Horário no dia"></canvas>
+  <div class="rotulo">Uma hora em volta do ponto escolhido</div>
+  <canvas id="barraHora" tabindex="0" role="slider" aria-label="Horário, ajuste fino"></canvas>
+  <div class="rotulo" id="tituloMov"></div>
+  <div id="movimentos"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const DIA = 86400e3, HORA = 3600e3, TRECHO = 60;  // segundos por pedido
+const TIPOS = {motion_start: 'Movimento', human: 'Pessoa', vehicle: 'Veículo', animal: 'Animal'};
+const dois = n => String(n).padStart(2, '0');
+const textoDia = d => `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
+const textoHora = (t, seg = true) => { const d = new Date(t);
+  return `${dois(d.getHours())}:${dois(d.getMinutes())}` + (seg ? ':' + dois(d.getSeconds()) : ''); };
+const inicioDoDia = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+
+let inicio, fim;            // limites do dia mostrado, em ms
+let faixas = [], eventos = [], cursor = 0;
+let atual = null, proximo = null, pedido = null, geracao = 0, tocando = true, veloz = 1;
+const video = $('video');
+
+// ---------- dados
+
+function lerArquivos(lista) {
+  const partes = [];
+  for (const a of lista) {
+    const m = a.name.match(/^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)-(\d{3})\d*_(Z|[+-]\d{4})\.mp4$/);
+    if (!m) continue;
+    const zona = m[8] === 'Z' ? 'Z' : m[8].slice(0, 3) + ':' + m[8].slice(3);
+    // +1 ms: o nome tem microssegundos, e pedir antes do comeco do arquivo da erro.
+    const de = 1 + Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}.${m[7]}${zona}`);
+    const ate = Date.parse(a.mtime);
+    if (ate > inicio && de < fim && ate > de) partes.push([de, ate]);
+  }
+  partes.sort((a, b) => a[0] - b[0]);
+  const juntas = [];
+  for (const p of partes) {
+    const u = juntas.at(-1);
+    if (u && p[0] - u[1] < 3000) u[1] = Math.max(u[1], p[1]); else juntas.push(p);
+  }
+  return juntas;
+}
+
+async function carregarDia() {
+  const cam = $('camera').value, minha = inicio;
+  const pega = u => fetch(u, {cache: 'no-store'});
+  const [arq, ev] = await Promise.all([
+    pega(`historico/arquivos/${encodeURIComponent(cam)}/`).then(r => r.ok ? r.json() : []),
+    pega(`historico/eventos/${textoDia(new Date(inicio))}.txt`).then(r => r.ok ? r.text() : ''),
+  ]);
+  if (cam !== $('camera').value || minha !== inicio) return false;  // ja mudou de camera ou dia
+  faixas = lerArquivos(arq);
+  eventos = ev.split('\n').map(l => l.split(' ')).filter(l => l[1] === cam)
+    .map(l => ({t: l[0] * 1000, tipo: TIPOS[l[2]] || 'Movimento'}));
+  $('tituloMov').textContent = eventos.length ? 'Movimentos do dia, do mais novo ao mais antigo'
+    : 'Nenhum movimento anotado neste dia';
+  $('movimentos').replaceChildren(...eventos.slice().reverse().map(e => {
+    const b = document.createElement('button');
+    b.textContent = `${textoHora(e.t)} ${e.tipo}`;
+    b.onclick = () => ir(e.t - 5000);
+    return b;
+  }));
+  desenhar();
+  return true;
+}
+
+async function abrirDia(d, quando) {
+  inicio = inicioDoDia(d).getTime();
+  fim = inicioDoDia(inicio + DIA + 2 * HORA).getTime();
+  $('dia').value = textoDia(new Date(inicio));
+  $('amanha').disabled = fim > Date.now();
+  parar();
+  faixas = []; eventos = []; $('movimentos').replaceChildren();
+  $('aviso').textContent = 'Carregando...';
+  history.replaceState(null, '', '?camera=' + encodeURIComponent($('camera').value));
+  try {
+    if (!await carregarDia()) return;
+  } catch { $('aviso').textContent = 'Sem conexão com o hub.'; return; }
+  if (!faixas.length) { cursor = inicio; $('aviso').textContent = 'Nada gravado neste dia.'; desenhar(); return; }
+  ir(quando ?? Math.max(faixas.at(-1)[0], faixas.at(-1)[1] - 120e3));
+}
+
+// ---------- video: pede trechos de um minuto e emenda um no outro
+
+function endereco(t, segundos) {
+  return 'historico/video?' + new URLSearchParams({
+    path: $('camera').value, start: new Date(t).toISOString(), duration: segundos, format: 'mp4'});
+}
+
+async function baixarTrecho(t, sinal) {
+  let faixa = faixas.find(f => f[1] - 500 > t);
+  if (!faixa) return null;
+  const de = Math.max(t, faixa[0]);
+  const segundos = Math.min(TRECHO, (faixa[1] - de) / 1000);
+  const r = await fetch(endereco(de, segundos.toFixed(3)), {signal: sinal});
+  if (!r.ok) throw new Error(r.status);
+  return {de, ate: de + segundos * 1000, url: URL.createObjectURL(await r.blob())};
+}
+
+function soltar(trecho) { if (trecho) URL.revokeObjectURL(trecho.url); }
+
+function parar() {
+  geracao++;
+  pedido?.abort(); pedido = null;
+  video.pause();
+  video.removeAttribute('src'); video.load();
+  soltar(atual); soltar(proximo); atual = proximo = null;
+}
+
+function mostrar(trecho) {
+  soltar(atual);
+  atual = trecho;
+  $('aviso').textContent = '';
+  video.src = trecho.url;
+  video.playbackRate = video.defaultPlaybackRate = veloz;
+  if (tocando) video.play().catch(() => {});
+}
+
+async function ir(t) {
+  cursor = Math.min(Math.max(t, inicio), fim - 1000);
+  if (atual && cursor >= atual.de && cursor < atual.ate - 300) {
+    video.currentTime = (cursor - atual.de) / 1000;
+    if (tocando) video.play().catch(() => {});
+    desenhar();
+    return;
+  }
+  parar();
+  const minha = geracao;
+  $('aviso').textContent = 'Carregando...';
+  desenhar();
+  pedido = new AbortController();
+  try {
+    const trecho = await baixarTrecho(cursor, pedido.signal);
+    if (minha !== geracao) { soltar(trecho); return; }
+    if (!trecho) { $('aviso').textContent = 'Não há gravação depois deste horário.'; return; }
+    cursor = trecho.de;
+    mostrar(trecho);
+    desenhar();
+  } catch (e) {
+    if (minha === geracao) $('aviso').textContent = 'Não consegui abrir este horário. Tente outro ponto.';
+  }
+}
+
+let buscando = false, esperar = 0;
+async function adiantar() {
+  if (!atual || proximo || buscando || Date.now() < esperar) return;
+  const minha = geracao;
+  buscando = true;
+  try {
+    const trecho = await baixarTrecho(atual.ate, pedido?.signal);
+    if (minha === geracao) proximo = trecho; else soltar(trecho);
+  } catch { esperar = Date.now() + 3000; } finally { buscando = false; }
+}
+
+video.ontimeupdate = () => {
+  if (!atual || arrastando) return;
+  cursor = atual.de + video.currentTime * 1000;
+  if (atual.ate - cursor < 30e3 * veloz) adiantar();
+  desenhar();
+};
+video.onended = async () => {
+  if (!atual) return;
+  const minha = geracao;
+  if (!proximo) { $('aviso').textContent = 'Carregando...'; await adiantar(); }
+  for (let i = 0; !proximo && i < 60 && minha === geracao; i++) {  // chegou perto do ao vivo: espera gravar
+    await new Promise(r => setTimeout(r, 500));
+    if (i % 10 === 9) await carregarDia().catch(() => {});
+    await adiantar();
+  }
+  if (minha !== geracao) return;
+  if (!proximo) { $('aviso').textContent = 'Fim da gravação.'; return; }
+  const p = proximo; proximo = null;
+  mostrar(p);
+};
+video.onerror = () => {
+  if (atual) $('aviso').textContent = 'Este navegador não abriu o vídeo. Use o botão Baixar 5 min.';
+};
+video.onplay = video.onpause = () => { $('tocar').textContent = tocando ? 'Pausar' : 'Tocar'; };
+
+// ---------- linhas do tempo
+
+function janela(barra) {
+  if (barra === $('barraDia')) return [inicio, fim];
+  const c = arrastando === barra ? centro : cursor;
+  const de = Math.min(Math.max(c - HORA / 2, inicio), fim - HORA);
+  return [de, de + HORA];
+}
+
+function desenharBarra(barra) {
+  const dpr = devicePixelRatio || 1, W = barra.clientWidth, H = barra.clientHeight;
+  if (barra.width !== Math.round(W * dpr)) { barra.width = Math.round(W * dpr); barra.height = Math.round(H * dpr); }
+  const g = barra.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const [de, ate] = janela(barra), x = t => (t - de) / (ate - de) * W;
+  g.fillStyle = '#1c1f24'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#2f6db5';
+  for (const [a, b] of faixas) if (b > de && a < ate) g.fillRect(x(a), 18, Math.max(1, x(b) - x(a)), H - 18);
+  g.fillStyle = '#ffc53d';
+  for (const e of eventos) if (e.t >= de && e.t < ate) g.fillRect(x(e.t) - 1, 24, 3, H - 24);
+  const passo = barra === $('barraDia') ? (W < 600 ? 4 : 2) * HORA : (W < 600 ? 15 : 10) * 60e3;
+  g.fillStyle = '#c3c9d0'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'center';
+  for (let t = inicio; t < ate; t += passo) {
+    if (t <= de) continue;
+    g.fillRect(x(t), 15, 1, 5);
+    if (x(t) > 18 && x(t) < W - 18) g.fillText(textoHora(t, false), x(t), 12);
+  }
+  g.fillStyle = '#fff'; g.fillRect(x(cursor) - 1, 12, 3, H - 12);
+  barra.setAttribute('aria-valuemin', 0);
+  barra.setAttribute('aria-valuemax', Math.round((fim - inicio) / 1000));
+  barra.setAttribute('aria-valuenow', Math.round((cursor - inicio) / 1000));
+  barra.setAttribute('aria-valuetext', textoHora(cursor));
+}
+
+function desenhar() {
+  desenharBarra($('barraDia')); desenharBarra($('barraHora'));
+  $('hora').textContent = textoHora(cursor);
+  $('baixar').href = endereco(cursor, 300);
+  $('baixar').download = `${$('camera').value}_${textoDia(new Date(cursor))}_${textoHora(cursor).replaceAll(':', '-')}.mp4`;
+}
+
+let arrastando = null, centro = 0;
+for (const barra of [$('barraDia'), $('barraHora')]) {
+  const ponto = e => {
+    const r = barra.getBoundingClientRect(), [de, ate] = janela(barra);
+    cursor = Math.min(Math.max(de + (e.clientX - r.left) / r.width * (ate - de), inicio), fim - 1000);
+    desenhar();
+  };
+  barra.onpointerdown = e => { centro = cursor; arrastando = barra; barra.setPointerCapture(e.pointerId); ponto(e); };
+  barra.onpointermove = e => { if (arrastando === barra) ponto(e); };
+  barra.onpointerup = () => { if (arrastando) { arrastando = null; ir(cursor); } };
+  barra.onpointercancel = () => { arrastando = null; };
+  barra.onkeydown = e => {
+    const passo = {ArrowLeft: -1, ArrowRight: 1}[e.key];
+    if (passo) { e.preventDefault(); ir(cursor + passo * (barra === $('barraDia') ? 600e3 : 10e3)); }
+  };
+}
+addEventListener('resize', () => inicio && desenhar());
+
+// ---------- botoes
+
+$('tocar').onclick = () => { tocando = !tocando; if (tocando) video.play().catch(() => {}); else video.pause();
+  $('tocar').textContent = tocando ? 'Pausar' : 'Tocar'; };
+$('som').onclick = () => { video.muted = !video.muted; $('som').textContent = video.muted ? 'Ligar som' : 'Tirar som'; };
+$('veloz').onclick = () => { veloz = {1: 2, 2: 4, 4: 8, 8: 1}[veloz]; video.playbackRate = video.defaultPlaybackRate = veloz;
+  $('veloz').textContent = veloz + '×'; };
+document.querySelectorAll('[data-pulo]').forEach(b => { b.onclick = () => ir(cursor + b.dataset.pulo * 1000); });
+$('ontem').onclick = () => abrirDia(inicio - DIA / 2);
+$('amanha').onclick = () => abrirDia(fim + DIA / 2);
+$('dia').onchange = () => { const [a, m, d] = $('dia').value.split('-'); if (d) abrirDia(new Date(a, m - 1, d)); };
+$('camera').onchange = () => abrirDia(inicio, cursor);  // mesma hora, outra camera
+
+async function comecar() {
+  $('aviso').textContent = 'Carregando...';
+  let nomes;
+  try {
+    nomes = (await (await fetch('historico/arquivos/', {cache: 'no-store'})).json())
+      .filter(a => a.type === 'directory').map(a => a.name);
+  } catch { $('aviso').textContent = 'Sem conexão com o hub. Atualize a página.'; return; }
+  if (!nomes.length) { $('aviso').textContent = 'Ainda não há gravações.'; return; }
+  $('camera').replaceChildren(...nomes.map(n => new Option(n, n)));
+  const pedida = new URLSearchParams(location.search).get('camera');
+  $('camera').value = nomes.includes(pedida) ? pedida : nomes.find(n => n !== 'demo') || nomes[0];
+  $('tocar').textContent = 'Pausar';
+  abrirDia(Date.now());
+}
+setInterval(() => { if (!document.hidden && inicio && fim > Date.now()) carregarDia().catch(() => {}); }, 30e3);
+comecar();
+</script>
+</body>
+</html>
