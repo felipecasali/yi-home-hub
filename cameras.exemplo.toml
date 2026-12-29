@@ -25,7 +25,8 @@ demo = true
 # senha = "senha-da-camera"
 # gravar = "alta"               # alta, baixa ou nao
 
-# Cameras que ja tem RTSP nao precisam de cartao. Exemplo com uma Tapo C100:
+# Cameras que ja tem RTSP nao precisam de cartao. Para as Tapo, use ./hub.py tapo,
+# que testa a camera e escreve este bloco:
 # [[camera]]
 # nome = "sala"
 # modelo = "tapo"               # tapo, intelbras ou outra

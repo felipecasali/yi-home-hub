@@ -47,6 +47,14 @@ class Testes(unittest.TestCase):
         with self.assertRaises(hub.Erro):
             self.carregar(BASE + CAM + 'modelo="outra"\n')
 
+    def test_camera_incluida_volta_igual(self):
+        raiz, hub.RAIZ = hub.RAIZ, self.dir
+        self.addCleanup(setattr, hub, "RAIZ", raiz)
+        (self.dir / "cameras.toml").write_text(BASE + CAM, encoding="utf-8")
+        nova = {"nome": "patio", "modelo": "tapo", "ip": "10.0.0.2", "usuario": "casa", "senha": 'a"\\ç#1'}
+        hub.incluir_camera(nova)
+        self.assertEqual({k: hub.carregar()[1][1][k] for k in nova}, nova)
+
     def test_exemplo_vira_demo_com_senha_propria(self):
         raiz, hub.RAIZ = hub.RAIZ, self.dir
         self.addCleanup(setattr, hub, "RAIZ", raiz)

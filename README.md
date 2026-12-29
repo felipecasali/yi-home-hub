@@ -5,7 +5,17 @@ Mostra as câmeras ao vivo e grava 24 horas, só na rede local. Usa [go2rtc](htt
 Aceita dois tipos de câmera:
 
 - **Yi**, com o [yi-hack](https://github.com/roleoroleo/yi-hack-Allwinner-v2) num microSD, **RTSP Stream em Both**, usuário e senha. A câmera avisa o movimento.
-- **Com RTSP próprio**, como a Tapo C100, sem cartão. O hub detecta o movimento comparando as imagens. Veja os exemplos em `cameras.exemplo.toml`.
+- **Com RTSP próprio**, como as Tapo com fio, sem cartão. O hub detecta o movimento comparando as imagens. Veja outros exemplos em `cameras.exemplo.toml`.
+
+## Tapo com fio
+
+Serve para as que ficam na tomada, como C100, C113, C200 e C500. As de bateria, como C425 e D210, não entregam vídeo ao hub.
+
+1. No app Tapo, conecte a câmera ao Wi-Fi e crie uma conta só para o hub em **Configurações > Configurações avançadas > Conta da câmera**. Usuário e senha de 6 a 32 caracteres, só com letras e números.
+2. Reserve o IP da câmera no roteador, para ele não mudar.
+3. Rode `./hub.py tapo`. Ele testa a câmera antes de incluí-la. Repita para cada uma e, no fim, rode `./instalar.sh`.
+
+A TP-Link desliga a entrega de vídeo ao hub se a câmera usar o cartão e a nuvem Tapo Care ao mesmo tempo. Nas que giram, o próprio giro pode contar como movimento.
 
 ## Kasa EC71 (experimental)
 

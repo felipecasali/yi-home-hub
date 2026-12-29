@@ -4,6 +4,7 @@
 Uso: ./hub.py iniciar | configurar | verificar | limpar | url
      ./hub.py telegram   liga os alertas a um grupo do Telegram
      ./hub.py vigia      liga o aviso de fora da casa, para quando o hub sumir
+     ./hub.py tapo       testa e inclui uma camera Tapo com fio
      ./hub.py kasa       inclui uma camera Kasa EC71
      ./hub.py mqtt       mostra o que preencher na pagina MQTT de cada camera
 """
@@ -347,19 +348,111 @@ def kasa():
             raise Erro("Preciso do e-mail e da senha.")
         seg["kasa"] = {"email": email, "senha": senha}
         escrever_privado(RAIZ / "segredos.json", json.dumps(seg, indent=2) + "\n")
-    ip = input("IP da camera: ").strip()
-    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
-        raise Erro("O IP deve ser como 192.168.68.73.")
+    ip = pedir_ip()
     if any(c.get("ip") == ip for c in cameras):
         print("Essa camera ja esta no cameras.toml.")
     else:
-        nome = input("Nome para ela, como sala ou garagem: ").strip()
-        if not re.fullmatch(r"[a-z0-9_-]+", nome) or nome in [c["nome"] for c in cameras]:
-            raise Erro("Use um nome novo, so com letras minusculas, numeros, _ e -.")
-        with (RAIZ / "cameras.toml").open("a", encoding="utf-8") as f:
-            f.write(f'\n[[camera]]\nnome = "{nome}"\nmodelo = "kasa"\nip = "{ip}"\n')
+        incluir_camera({"nome": pedir_nome(cameras), "modelo": "kasa", "ip": ip})
     carregar()
     print("\nPronto. Agora rode ./instalar.sh")
+
+
+def pedir_ip():
+    ip = input("IP da camera: ").strip()
+    if not re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", ip):
+        raise Erro("O IP deve ser como 192.168.68.73.")
+    return ip
+
+
+def pedir_nome(cameras):
+    nome = input("Nome para ela, como sala ou garagem: ").strip()
+    if not re.fullmatch(r"[a-z0-9_-]+", nome) or nome in [c["nome"] for c in cameras]:
+        raise Erro("Use um nome novo, so com letras minusculas, numeros, _ e -.")
+    return nome
+
+
+def incluir_camera(dados):
+    """Acrescenta a camera ao fim do cameras.toml. Um texto JSON tambem vale em TOML."""
+    linhas = [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in dados.items()]
+    with (RAIZ / "cameras.toml").open("a", encoding="utf-8") as f:
+        f.write("\n[[camera]]\n" + "\n".join(linhas) + "\n")
+
+
+def testar_rtsp(ip, usuario, senha, caminho, porta=554):
+    """Entra na camera como o hub entra. Devolve o codec do video ou explica o que falhou."""
+    base = f"rtsp://{ip}:{porta}/{caminho}"
+
+    def md5(texto):
+        return hashlib.md5(texto.encode()).hexdigest()
+
+    def pedir(s, n, auth=""):
+        s.sendall(f"DESCRIBE {base} RTSP/1.0\r\nCSeq: {n}\r\nAccept: application/sdp\r\n{auth}\r\n".encode())
+        dados = b""
+        while b"\r\n\r\n" not in dados:
+            parte = s.recv(4096)
+            if not parte:
+                raise OSError("a camera desligou a conexao")
+            dados += parte
+        cabeca, _, corpo = dados.partition(b"\r\n\r\n")
+        cabeca = cabeca.decode(errors="replace")
+        tamanho = re.search(r"(?i)content-length:\s*(\d+)", cabeca)
+        while tamanho and len(corpo) < int(tamanho[1]):
+            parte = s.recv(4096)
+            if not parte:
+                break
+            corpo += parte
+        return int(cabeca.split()[1]), cabeca, corpo.decode(errors="replace")
+
+    try:
+        with socket.create_connection((ip, porta), timeout=8) as s:
+            codigo, cabeca, corpo = pedir(s, 1)
+            if codigo == 401:
+                desafio = re.search(r'(?i)digest [^\r]*', cabeca)
+                if desafio:
+                    d = dict(re.findall(r'(\w+)="([^"]*)"', desafio[0]))
+                    quem = md5(":".join((usuario, d["realm"], senha)))
+                    r = md5(":".join((quem, d["nonce"], md5(f"DESCRIBE:{base}"))))
+                    auth = (f'Digest username="{usuario}", realm="{d["realm"]}", nonce="{d["nonce"]}", '
+                            f'uri="{base}", response="{r}"')
+                else:
+                    auth = "Basic " + base64.b64encode(f"{usuario}:{senha}".encode()).decode()
+                codigo, _, corpo = pedir(s, 2, f"Authorization: {auth}\r\n")
+    except (OSError, ValueError, IndexError, KeyError) as e:
+        raise Erro(f"Nao consegui falar com {ip} na porta {porta} ({e}).\n"
+                   "Confira o IP, se a camera esta ligada e se a Conta da camera foi criada no app Tapo.") from e
+    if codigo == 401:
+        raise Erro("A camera recusou o usuario ou a senha. Use os da Conta da camera, "
+                   "nao os do login do app Tapo.")
+    if codigo != 200:
+        raise Erro(f"A camera respondeu com o erro {codigo} ao pedir {caminho}.")
+    video = corpo.partition("m=video")[2]
+    codec = re.search(r"a=rtpmap:\d+ ([\w-]+)/", video)
+    if not codec:
+        raise Erro(f"A camera respondeu, mas sem video em {caminho}.")
+    return codec[1].upper()
+
+
+def tapo():
+    """Testa uma Tapo com fio e a inclui no cameras.toml."""
+    _, cameras = carregar()
+    print("Antes, no app Tapo: Configuracoes da camera > Configuracoes avancadas > Conta da camera.\n"
+          "Crie ali um usuario e uma senha, so para o hub.\n")
+    ip = pedir_ip()
+    if any(c.get("ip") == ip for c in cameras):
+        raise Erro("Ja existe uma camera com esse IP no cameras.toml.")
+    usuario = input("Usuario da Conta da camera: ").strip()
+    senha = getpass.getpass("Senha da Conta da camera (nao aparece enquanto voce digita): ")
+    if not usuario or not senha:
+        raise Erro("Preciso do usuario e da senha.")
+    for qualidade, caminho in CAMINHOS["tapo"].items():
+        codec = testar_rtsp(ip, usuario, senha, caminho)
+        print(f"Video em {qualidade}: OK ({codec})")
+        if codec != "H264":
+            print("  Este formato pode nao abrir no navegador. Se houver a opcao no app Tapo, escolha H.264.")
+    incluir_camera({"nome": pedir_nome(cameras), "modelo": "tapo", "ip": ip,
+                    "usuario": usuario, "senha": senha})
+    carregar()
+    print("\nPronto. Repita ./hub.py tapo para outra camera ou rode ./instalar.sh para ligar.")
 
 
 def ip_do_hub():
@@ -478,7 +571,7 @@ def limpar(hub, livre=None):
 
 def main(args):
     if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url",
-                                         "telegram", "mqtt", "vigia", "kasa"):
+                                         "telegram", "mqtt", "vigia", "kasa", "tapo"):
         print(__doc__)
         return 2
     if args[0] == "iniciar":
@@ -490,6 +583,9 @@ def main(args):
             return 0
         if args[0] == "kasa":
             kasa()
+            return 0
+        if args[0] == "tapo":
+            tapo()
             return 0
         if args[0] == "vigia":
             vigia()
