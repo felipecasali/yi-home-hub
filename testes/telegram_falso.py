@@ -5,6 +5,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qsl
 
 PASTA = Path(sys.argv[1])
 ENTRADA, SAIDA, CAIU = PASTA / "entrada.txt", PASTA / "saida.txt", PASTA / "caiu"
@@ -14,8 +15,14 @@ class Api(BaseHTTPRequestHandler):
     def do_POST(self):
         corpo = self.rfile.read(int(self.headers["Content-Length"]))
         metodo = self.path.rsplit("/", 1)[1]
-        campos = {n.decode(): v.decode() for n, v in re.findall(
-            rb'name="(\w+)"\r\n\r\n(.*?)\r\n--', corpo, re.S)}
+        if self.headers["Content-Type"].startswith("application/x-www-form"):
+            campos = dict(parse_qsl(corpo.decode(), keep_blank_values=True))
+        elif b"form-data" not in corpo:  # Como o verdadeiro: multipart vazio e recusado.
+            self.send_error(400)
+            return
+        else:
+            campos = {n.decode(): v.decode() for n, v in re.findall(
+                rb'name="(\w+)"\r\n\r\n(.*?)\r\n--', corpo, re.S)}
         codigo, r = 200, {}
         if CAIU.exists():
             codigo, r = 502, {}

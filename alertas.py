@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime
@@ -46,16 +47,19 @@ class Telegram:
     def chamar(self, metodo, campos=None, foto=None, espera=30):
         """Chama a API. Erro de rede vira OSError; recusa vira ErroTelegram."""
         limite, corpo = uuid.uuid4().hex, b""
-        for nome, valor in (campos or {}).items():
-            corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"\r\n\r\n'
-                      f"{valor}\r\n").encode()
-        if foto:
+        tipo = f"multipart/form-data; boundary={limite}"
+        if not foto:
+            # O Telegram recusa (400) um multipart vazio, como seria o do getMe.
+            tipo = "application/x-www-form-urlencoded"
+            corpo = urllib.parse.urlencode(campos or {}).encode()
+        else:
+            for nome, valor in (campos or {}).items():
+                corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"'
+                          f"\r\n\r\n{valor}\r\n").encode()
             corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="photo"; '
                       f'filename="foto.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode()
-            corpo += foto + b"\r\n"
-        corpo += f"--{limite}--\r\n".encode()
-        req = urllib.request.Request(self.base + metodo, data=corpo, headers={
-            "Content-Type": f"multipart/form-data; boundary={limite}"})
+            corpo += foto + f"\r\n--{limite}--\r\n".encode()
+        req = urllib.request.Request(self.base + metodo, data=corpo, headers={"Content-Type": tipo})
         try:
             with urllib.request.urlopen(req, timeout=espera) as r:
                 return json.load(r)["result"]
