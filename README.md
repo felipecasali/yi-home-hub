@@ -74,3 +74,4 @@ Detecção de pessoas pelo hub e cópia das gravações fora da casa. O Frigate,
 - `python3 -m unittest discover testes`: regras de configuração e limpeza.
 - `testes/simular.sh`: sobe o hub com duas câmeras simuladas. Precisa de Docker e ffmpeg.
 - `testes/simular_alertas.sh`: testa os alertas com um Telegram falso.
+- `ec71/testar.sh <ip>`: experimento com a Kasa EC71 de firmware 2.4.x, que não abre no hub. Usa uma [ponte não oficial](https://github.com/mdp18/kasa-noc-rtsp-bridge) dentro de um container e pede o login da TP-Link, que não é gravado.
