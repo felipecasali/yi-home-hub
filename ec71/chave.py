@@ -78,5 +78,13 @@ def obter():
             if not noc.exists() or recente or not _no_ar():
                 raise
             marca.touch()
-            noc.replace(SEGREDOS / "noc-anterior.json")
-            _pedir()
+            anterior = noc.replace(SEGREDOS / "noc-anterior.json")
+            try:
+                _pedir()
+            except ErroChave:
+                # Rede ruim, talvez. Sem credencial, cada tentativa faria um login na nuvem, e a
+                # TP-Link bloqueia por excesso. Volta a anterior e so tenta outra daqui a uma hora.
+                if not noc.exists():
+                    anterior.replace(noc)
+                    os.utime(marca, (time.time() - 82800,) * 2)
+                raise

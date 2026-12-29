@@ -584,7 +584,7 @@ def limpar(hub, livre=None):
     print(f"{apagados} gravacao(oes) apagada(s).")
 
 
-def medir(hub):
+def medir(hub, cameras):
     """Uma linha por minuto: se o computador travar, as ultimas mostram o que acontecia."""
     def ler(arquivo):
         try:
@@ -602,11 +602,17 @@ def medir(hub):
     mem = {k: int(v) // 1024 for k, v in re.findall(r"(\w+):\s+(\d+) kB", ler("/proc/meminfo"))}
     graus = [int(t) // 1000 for p in ("thermal/thermal_zone*/temp", "hwmon/hwmon*/temp*_input")
              for f in Path("/sys/class").glob(p) if (t := ler(f).strip()).isdigit()]
+    def eco(ip):
+        ok = re.search(r"time=([\d.]+)", rodar("ping", "-c1", "-W3", ip))
+        return f"{ok[1]}ms" if ok else "SEM RESPOSTA"
+
     rota = re.search(r"default via (\S+) dev (\S+)", rodar("ip", "route"))
-    rede = "sem rota"
-    if rota:
-        ok = re.search(r"time=([\d.]+)", rodar("ping", "-c1", "-W3", rota[1]))
-        rede = f"{rota[2]} {ok[1]}ms" if ok else f"{rota[2]} SEM RESPOSTA do roteador"
+    rede = f"{rota[2]}, roteador {eco(rota[1])}" if rota else "sem rota"
+    if sinal := re.search(r"(?m)^\s*\w+:\s+\S+\s+\S+\s+(-\d+)", ler("/proc/net/wireless")):
+        rede += f", sinal {sinal[1]} dBm"
+    for c in cameras:
+        if not c.get("demo"):
+            rede += f", {c['nome']} {eco(c['ip'].partition(':')[0])}"
     # Duas leituras, porque a primeira do top mostra a media desde o inicio.
     ativos = [x.split() for x in rodar("top", "-b", "-n2", "-d2", "-w200").rpartition("PID USER")[2].splitlines()[1:4]]
     agora = time.localtime()
@@ -665,7 +671,7 @@ def main(args):
     elif args[0] == "limpar":
         limpar(hub)
     elif args[0] == "medir":
-        medir(hub)
+        medir(hub, cameras)
     else:
         print(url_tela(cameras))
     return 0

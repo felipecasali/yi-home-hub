@@ -14,7 +14,8 @@ from pathlib import Path
 
 sys.path[:0] = ["/ponte", "/ponte/.vendor/python-kasa"]
 SILENCIO = 20       # segundos sem dados para desistir da conexao
-ESPERA_CHAVE = 60   # intervalo minimo entre pedidos de chave
+ESPERA_CHAVE = 60   # intervalo minimo entre pedidos de chave; dobra a cada falha
+ESPERA_MAXIMA = 300
 
 
 def log(texto):
@@ -25,13 +26,16 @@ def uma_camera(porta):
     import chave
     import kasa_proxy
 
-    trava, ultimo = threading.Lock(), [0.0]
+    trava, ultimo, espera = threading.Lock(), [0.0], [ESPERA_CHAVE]
 
     def renovar():
-        if time.time() - ultimo[0] < ESPERA_CHAVE:
+        if time.time() - ultimo[0] < espera[0]:
             raise RuntimeError("esperando para pedir outra chave")
         ultimo[0] = time.time()
+        # A chave atual continua sendo tentada a cada conexao, sem esperar.
+        espera[0] = min(espera[0] * 2, ESPERA_MAXIMA)
         chave.obter()
+        espera[0] = ESPERA_CHAVE
         log("Chave do video renovada")
     kasa_proxy.refresh_psk = renovar
 

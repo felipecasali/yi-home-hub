@@ -20,7 +20,7 @@ chmod 600 cameras.toml
 
 echo "== Instalando Docker, cron e curl"
 sudo apt-get update -qq
-sudo apt-get install -y docker.io docker-compose-v2 cron curl
+sudo apt-get install -y docker.io docker-compose-v2 cron curl iw
 sudo systemctl enable --now docker cron
 sudo usermod -aG docker "$USER"
 
@@ -29,6 +29,19 @@ sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' |
   sudo tee /etc/systemd/logind.conf.d/yi-hub.conf >/dev/null
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
+
+if [ -d /etc/NetworkManager ]; then
+  echo "== Wi-Fi sem economia de energia, que atrasa e derruba o video"
+  # "zz" para valer sobre o padrao do sistema. Retries 0 = nunca desiste de reconectar.
+  sudo mkdir -p /etc/NetworkManager/conf.d
+  printf '[main]\nautoconnect-retries-default=0\n[connection]\nwifi.powersave=2\n' |
+    sudo tee /etc/NetworkManager/conf.d/zz-yi-hub.conf >/dev/null
+  sudo nmcli general reload conf || true
+  for w in /sys/class/net/*/wireless; do  # vale agora, sem derrubar a conexao
+    [ -e "$w" ] || continue
+    sudo iw dev "$(basename "$(dirname "$w")")" set power_save off || echo "  Vale depois de reiniciar."
+  done
+fi
 
 echo "== Limpeza de disco a cada 10 minutos e medidas a cada minuto"
 ( crontab -l 2>/dev/null | grep -v '# yi-hub$' || true
