@@ -35,6 +35,7 @@ demo = true
 # usuario = "camera"            # a "Conta da camera", criada no app Tapo
 # senha = "senha-da-camera"
 # area_movimento = 1.0          # % da imagem que precisa mudar; aumente se avisar demais
+# conexao_unica = true          # so se a camera engasgar: usa um fluxo so, mais pesado no computador
 #
 # Com modelo = "outra", informe o fim dos enderecos RTSP:
 # caminho_alta = "stream1"

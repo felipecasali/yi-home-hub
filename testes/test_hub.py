@@ -37,6 +37,13 @@ class Testes(unittest.TestCase):
         self.assertEqual(list(caminhos), ["entrada"])
         self.assertTrue(caminhos["entrada"]["source"].endswith("ch0_0.h264"))
 
+    def test_conexao_unica_abre_so_um_fluxo(self):
+        for gravar, fim in (("alta", "stream1"), ("baixa", "stream2"), ("nao", "stream2")):
+            h, cams = self.carregar(BASE + CAM + f'modelo="tapo"\nconexao_unica=true\ngravar="{gravar}"\n')
+            self.assertTrue(hub.config_go2rtc(h, cams)["streams"]["entrada"].endswith(fim))
+            for p in hub.config_mediamtx(h, cams)["paths"].values():
+                self.assertEqual(p["source"], "rtsp://127.0.0.1:8554/entrada")
+
     def test_modelos_com_rtsp_proprio(self):
         _, (tapo, outra) = self.carregar(
             BASE + CAM + 'modelo="tapo"\n' + CAM.replace("entrada", "b")

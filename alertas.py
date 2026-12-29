@@ -363,7 +363,9 @@ class Alertas:
         for nome, c in self.cameras.items():
             imagem = self.tem_imagem(nome)
             self._problema(nome, "imagem", not imagem, agora,
-                           f"⚠️ {nome} está sem imagem. Ela pode ter sido desligada ou perdido o Wi-Fi.",
+                           f"⚠️ {nome} está sem imagem. Ela pode ter sido desligada ou perdido o Wi-Fi."
+                           + (" Se ela usa cartão e Tapo Care juntos, desligue um dos dois: isso corta"
+                              " o vídeo para o hub." if c.get("modelo") == "tapo" else ""),
                            f"✅ {nome} voltou a ter imagem.")
             # Sem imagem, o primeiro aviso ja basta.
             if c["movimento"] != "nao" and imagem:

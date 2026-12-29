@@ -117,6 +117,9 @@ def carregar(arquivo=None):
                      "camera" if c["modelo"] == "yi" else "hub")
         if c["movimento"] not in ("camera", "hub", "nao"):
             raise Erro(f"movimento de {nome} deve ser camera, hub ou nao.")
+        c.setdefault("conexao_unica", False)
+        if not isinstance(c["conexao_unica"], bool):
+            raise Erro(f"conexao_unica de {nome} deve ser true ou false.")
         c.setdefault("area_movimento", 1.0)
         if not isinstance(c["area_movimento"], (int, float)) or not 0 < c["area_movimento"] < 50:
             raise Erro(f"area_movimento de {nome} deve ser um numero entre 0 e 50.")
@@ -127,9 +130,13 @@ def pasta_gravacoes(hub):
     return (RAIZ / hub["pasta_gravacoes"]).resolve()
 
 
+def fonte_gravacao(c):
+    if c.get("demo") or c["modelo"] == "kasa" or c["conexao_unica"]:
+        return f"rtsp://127.0.0.1:8554/{c['nome']}"  # do go2rtc: uma conexao so na camera
+    return url_rtsp(c, c["gravar"])
+
+
 def url_rtsp(c, qualidade):
-    if c.get("demo") or c["modelo"] == "kasa":  # Grava do go2rtc: uma conexao so na camera.
-        return f"rtsp://127.0.0.1:8554/{c['nome']}"
     login = ""
     if c.get("usuario"):
         login = f"{quote(c['usuario'], safe='')}:{quote(c.get('senha', ''), safe='')}@"
@@ -147,7 +154,8 @@ def fonte_ao_vivo(c, cameras):
     for k in cameras_kasa(cameras):
         if k["nome"] == c["nome"]:
             return f"kasa://127.0.0.1:{k['porta']}/https/stream/mixed"
-    return url_rtsp(c, "baixa")
+    # So o go2rtc le este fluxo; quem assiste e o detector de movimento recebem dele.
+    return url_rtsp(c, "alta" if c["conexao_unica"] and c["gravar"] == "alta" else "baixa")
 
 
 def config_go2rtc(hub, cameras):
@@ -236,7 +244,7 @@ def config_mediamtx(hub, cameras):
             "recordDeleteAfter": f"{hub['dias_gravacao'] * 24}h",
             "rtspTransport": "tcp",
         },
-        "paths": {c["nome"]: {"source": url_rtsp(c, c["gravar"])}
+        "paths": {c["nome"]: {"source": fonte_gravacao(c)}
                   for c in cameras if c["gravar"] != "nao"},
     }
 
@@ -277,6 +285,7 @@ def configurar_alertas(hub, cameras, seg, saida):
         "usuario": hub["usuario"], "senha": hub["senha"], **hub["alertas"],
         "vigia": seg.get("vigia", ""), "conferir_segundos": 30, "tolerancia_segundos": 120,
         "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "movimento": c["movimento"],
+                     "modelo": c["modelo"],
                      "area_movimento": c["area_movimento"]}
                     for c in cameras]}, indent=2) + "\n")
 
@@ -421,7 +430,8 @@ def testar_rtsp(ip, usuario, senha, caminho, porta=554):
                 codigo, _, corpo = pedir(s, 2, f"Authorization: {auth}\r\n")
     except (OSError, ValueError, IndexError, KeyError) as e:
         raise Erro(f"Nao consegui falar com {ip} na porta {porta} ({e}).\n"
-                   "Confira o IP, se a camera esta ligada e se a Conta da camera foi criada no app Tapo.") from e
+                   "Confira o IP, se a camera esta ligada e se a Conta da camera foi criada no app Tapo.\n"
+                   "Se ela usa cartao e Tapo Care, desligue um dos dois.") from e
     if codigo == 401:
         raise Erro("A camera recusou o usuario ou a senha. Use os da Conta da camera, "
                    "nao os do login do app Tapo.")
@@ -438,7 +448,8 @@ def tapo():
     """Testa uma Tapo com fio e a inclui no cameras.toml."""
     _, cameras = carregar()
     print("Antes, no app Tapo: Configuracoes da camera > Configuracoes avancadas > Conta da camera.\n"
-          "Crie ali um usuario e uma senha, so para o hub.\n")
+          "Crie ali um usuario e uma senha, so para o hub.\n"
+          "Nao use cartao e Tapo Care juntos: a camera deixa de mandar video ao hub.\n")
     ip = pedir_ip()
     if any(c.get("ip") == ip for c in cameras):
         raise Erro("Ja existe uma camera com esse IP no cameras.toml.")

@@ -15,7 +15,9 @@ Serve para as que ficam na tomada, como C100, C113, C200 e C500. As de bateria, 
 2. Reserve o IP da câmera no roteador, para ele não mudar.
 3. Rode `./hub.py tapo`. Ele testa a câmera antes de incluí-la. Repita para cada uma e, no fim, rode `./instalar.sh`.
 
-A TP-Link desliga a entrega de vídeo ao hub se a câmera usar o cartão e a nuvem Tapo Care ao mesmo tempo. Nas que giram, o próprio giro pode contar como movimento.
+O hub abre no máximo duas conexões por câmera: uma em `stream1`, para gravar, e uma em `stream2`, para a tela, o movimento e as fotos. Mais telas abertas não criam conexões novas, e os clipes saem do disco. A TP-Link [aceita duas de cada](https://community.tp-link.com/en/home/forum/topic/652710). Se uma câmera engasgar, ponha `conexao_unica = true` nela: tudo passa a usar uma conexão só, em alta, o que pesa mais no computador.
+
+A TP-Link desliga a entrega de vídeo ao hub se a câmera usar o cartão e a nuvem Tapo Care ao mesmo tempo. O hub não consegue ver essa configuração, mas avisa no Telegram quando a câmera fica sem imagem. Nas que giram, o próprio giro pode contar como movimento.
 
 ## Kasa EC71 (experimental)
 
