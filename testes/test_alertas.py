@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import alertas  # noqa: E402
@@ -51,6 +52,28 @@ class Testes(unittest.TestCase):
         self.assertTrue(self.a.fotos.empty())
         linhas = (Path(self.dir) / "eventos/2026-12-29.txt").read_text().splitlines()
         self.assertEqual([x.split()[1:] for x in linhas], [["sala", "human"]] * 2)
+
+    def test_um_clipe_por_movimento_e_a_fila_sobrevive(self):
+        self.a.comando("/ligar")
+        for s, tipo in (("00", "motion_start"), ("05", "human"), ("25", "vehicle")):
+            self.a.evento("sala", tipo, hora(f"12:00:{s}"))
+        self.assertEqual(self.a.fotos.qsize(), 3)
+        novo, enviados = self.novo(), []
+        novo.cortar = lambda p: (b"v", {})
+        respostas = [False, True, True]
+        novo.enviar_clipe = lambda texto, *_: enviados.append(texto) or respostas.pop(0)
+        with mock.patch("alertas.time.time", return_value=hora("12:00:44")), mock.patch("alertas.time.sleep"):
+            novo.tarefa_clipes()  # o segundo ainda esta sendo gravado
+            self.assertEqual(enviados, ["🎬 Movimento: sala\n29/12 12:00:00"])
+        with mock.patch("alertas.time.sleep"):
+            novo.tarefa_clipes()
+        self.assertEqual(enviados[1:], [enviados[0], "🎬 Veículo: sala\n29/12 12:00:25"])
+        self.assertEqual(list(novo.clipes.glob("*.json")), [])
+
+    def test_sem_clipes_quando_desligado(self):
+        self.a = self.novo(clipe_segundos=0)
+        self.a.evento("sala", "human", hora("23:00:00"))
+        self.assertFalse(self.a.clipes.exists())
 
     def test_ignora_mensagem_retida_desconhecida_e_de_outra_camera(self):
         self.a.comando("/ligar")

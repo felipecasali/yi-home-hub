@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 TIPOS = {"motion_start": "Movimento", "human": "Pessoa", "vehicle": "Veículo", "animal": "Animal"}
@@ -46,11 +46,11 @@ class Telegram:
     def __init__(self, token, api="https://api.telegram.org"):
         self.base = f"{api}/bot{token}/"
 
-    def chamar(self, metodo, campos=None, foto=None, espera=30):
+    def chamar(self, metodo, campos=None, foto=None, espera=30, video=None):
         """Chama a API. Erro de rede vira OSError; recusa vira ErroTelegram."""
         limite, corpo = uuid.uuid4().hex, b""
         tipo = f"multipart/form-data; boundary={limite}"
-        if not foto:
+        if not foto and not video:
             # O Telegram recusa (400) um multipart vazio, como seria o do getMe.
             tipo = "application/x-www-form-urlencoded"
             corpo = urllib.parse.urlencode(campos or {}).encode()
@@ -58,9 +58,11 @@ class Telegram:
             for nome, valor in (campos or {}).items():
                 corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="{nome}"'
                           f"\r\n\r\n{valor}\r\n").encode()
-            corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="photo"; '
-                      f'filename="foto.jpg"\r\nContent-Type: image/jpeg\r\n\r\n').encode()
-            corpo += foto + f"\r\n--{limite}--\r\n".encode()
+            campo, arquivo, mime = (("video", "clipe.mp4", "video/mp4") if video
+                                    else ("photo", "foto.jpg", "image/jpeg"))
+            corpo += (f'--{limite}\r\nContent-Disposition: form-data; name="{campo}"; '
+                      f'filename="{arquivo}"\r\nContent-Type: {mime}\r\n\r\n').encode()
+            corpo += (video or foto) + f"\r\n--{limite}--\r\n".encode()
         req = urllib.request.Request(self.base + metodo, data=corpo, headers={"Content-Type": tipo})
         try:
             with urllib.request.urlopen(req, timeout=espera) as r:
@@ -154,6 +156,9 @@ def ouvir_mqtt(host, porta, usuario, senha, topicos, ao_conectar, ao_receber):
 # ---------------------------------------------------------------- Movimento na imagem
 
 LARGURA, ALTURA = 96, 54
+ANTES = 10            # segundos do clipe antes do movimento
+MAXIMO_CLIPES = 500   # na fila, enquanto nao ha internet
+HISTORICO = "http://127.0.0.1:9996"  # MediaMTX
 
 
 class Detector:
@@ -203,6 +208,8 @@ class Alertas:
         except (OSError, ValueError):
             pass
         self.eventos = Path(pasta_estado) / "eventos"
+        self.clipes = Path(pasta_estado) / "clipes"  # a fila fica em disco: sobrevive a reinicios
+        self.fim_clipe = {}   # camera -> ate quando vai o ultimo clipe pedido
         self.anotado = {}     # (camera, tipo) -> momento da ultima anotacao
         self.ultimo = {}      # (camera, tipo) -> momento do ultimo aviso
         self.conectadas = {}  # camera -> True/False, conforme ela diz ao MQTT
@@ -270,6 +277,26 @@ class Alertas:
         hora = datetime.fromtimestamp(agora).strftime("%d/%m %H:%M:%S")
         log(f"{TIPOS[tipo]} em {nome}")
         self._por(self.fotos, (nome, f"🚨 {TIPOS[tipo]}: {nome}\n{hora}"))
+        self.pedir_clipe(nome, tipo, agora)
+
+    def pedir_clipe(self, nome, tipo, agora):
+        depois = self.cfg.get("clipe_segundos", 20)
+        if not depois or self.cameras[nome]["gravar"] == "nao" or agora < self.fim_clipe.get(nome, 0):
+            return
+        self.fim_clipe[nome] = agora + depois
+        hora = datetime.fromtimestamp(agora).strftime("%d/%m %H:%M:%S")
+        pedido = {"nome": nome, "inicio": agora - ANTES, "fim": agora + depois,
+                  "texto": f"🎬 {TIPOS[tipo]}: {nome}\n{hora}"}
+        try:
+            self.clipes.mkdir(exist_ok=True)
+            arquivo = self.clipes / f"{int(agora * 1000)}_{nome}.json"
+            arquivo.with_suffix(".tmp").write_text(json.dumps(pedido))
+            arquivo.with_suffix(".tmp").replace(arquivo)
+            for velho in sorted(self.clipes.glob("*.json"))[:-MAXIMO_CLIPES]:
+                velho.unlink(missing_ok=True)
+                log("Fila de clipes cheia: descartei o mais antigo")
+        except OSError as e:
+            log(f"Nao consegui guardar o pedido de clipe: {e}")
 
     def anotar(self, nome, tipo, agora):
         """Guarda o movimento para a linha do tempo, mesmo com os avisos desligados."""
@@ -441,6 +468,87 @@ class Alertas:
                 log(f"Sem acesso ao Telegram ({type(e).__name__}); tento de novo")
                 time.sleep(5)
 
+    def cortar(self, p):
+        """Corta o clipe da gravacao. Devolve (video, campos), ou None se nada foi gravado."""
+        def iso(t):
+            return datetime.fromtimestamp(t, timezone.utc).isoformat().replace("+00:00", "Z")
+
+        busca = urllib.parse.urlencode({"path": p["nome"], "start": iso(p["inicio"]), "end": iso(p["fim"])})
+        try:
+            with urllib.request.urlopen(f"{HISTORICO}/list?{busca}", timeout=15) as r:
+                partes = json.load(r)
+        except urllib.error.HTTPError:  # Nada gravado neste horario.
+            return None
+        trechos = []
+        for x in partes:
+            de = datetime.fromisoformat(x["start"]).timestamp()
+            de, ate = max(de, p["inicio"]), min(de + x["duration"], p["fim"])
+            trechos.append((ate - de, de))
+        if not trechos or max(trechos)[0] < 1:
+            return None
+        duracao, de = max(trechos)  # Se a imagem caiu no meio, fica o maior pedaco.
+        busca = urllib.parse.urlencode({"path": p["nome"], "start": iso(de), "duration": f"{duracao:.3f}"})
+        saida = self.clipes / "clipe.mp4"
+        # O video vai como foi gravado; so o som muda, para um formato que o Telegram toca.
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-rw_timeout", "30000000",
+                            "-i", f"{HISTORICO}/get?{busca}", "-map", "0:v:0", "-map", "0:a:0?",
+                            "-c:v", "copy", "-c:a", "aac", "-b:a", "48k", "-ac", "1",
+                            "-movflags", "+faststart", str(saida)],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+        if r.returncode:
+            log(f"Falha ao cortar o clipe: {r.stderr.decode(errors='replace')[-200:].strip()}")
+            return None
+        medidas = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",
+                                  "stream=width,height", "-of", "csv=p=0", str(saida)],
+                                 capture_output=True, text=True, timeout=30).stdout.strip().split(",")
+        campos = {"duration": round(duracao), "supports_streaming": "true"}
+        if len(medidas) == 2:
+            campos.update(width=medidas[0], height=medidas[1])
+        return saida.read_bytes(), campos
+
+    def tarefa_clipes(self):
+        """Envia os clipes, do mais antigo ao mais novo. So tira da fila o que foi entregue."""
+        time.sleep(1)
+        for arquivo in sorted(self.clipes.glob("*.json")):
+            try:
+                p = json.loads(arquivo.read_text())
+            except ValueError:
+                arquivo.unlink()
+                continue
+            if time.time() < p["fim"] + 3:  # Espera a gravacao chegar ao disco.
+                continue
+            clipe = self.cortar(p)
+            if not clipe:
+                if time.time() - p["fim"] > 120:
+                    log(f"Sem gravacao para o clipe de {p['nome']}")
+                    arquivo.unlink()
+                continue
+            if self.enviar_clipe(p["texto"], *clipe):
+                arquivo.unlink()
+
+    def enviar_clipe(self, texto, video, campos):
+        """Devolve se o clipe pode sair da fila."""
+        try:
+            # Sem som de aviso: a foto do mesmo movimento ja tocou.
+            self.tg.chamar("sendVideo", {"chat_id": self.estado["chat"], "caption": texto,
+                                         "disable_notification": "true", **campos},
+                           video=video, espera=300)
+            return True
+        except ErroTelegram as e:
+            if e.codigo == 429 or e.codigo >= 500:
+                time.sleep(min(e.parametros.get("retry_after", 5), 60))
+            elif "migrate_to_chat_id" in e.parametros:
+                self.estado["chat"] = e.parametros["migrate_to_chat_id"]
+                self.salvar()
+            else:
+                log(f"Telegram recusou o clipe ({e})")
+                self.avisar(texto + "\n(o Telegram recusou o clipe; veja em Gravações)")
+                return True
+        except OSError as e:
+            log(f"Clipe na fila, sem acesso ao Telegram ({type(e).__name__})")
+            time.sleep(10)
+        return False
+
     def tarefa_comandos(self):
         for u in self.tg.chamar("getUpdates", {"timeout": 50, "offset": self.proximo}, espera=70):
             self.proximo = u["update_id"] + 1
@@ -489,7 +597,7 @@ class Alertas:
 
         self.avisar("🟢 Hub ligado. " + self.descrever_modo() + "\n\n" + AJUDA)
         tarefas = [self.tarefa_mqtt, self.tarefa_fotos, self.tarefa_saida, self.tarefa_comandos,
-                   self.tarefa_saude]
+                   self.tarefa_saude, self.tarefa_clipes]
         if self.cfg.get("vigia"):
             tarefas.append(self.tarefa_vigia)
         for nome, c in self.cameras.items():

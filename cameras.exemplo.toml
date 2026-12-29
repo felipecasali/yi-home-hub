@@ -11,6 +11,7 @@ pasta_gravacoes = "gravacoes"   # pode ser um disco USB, ex: "/mnt/disco/gravaco
 [alertas]                       # so valem depois de ./hub.py telegram
 horario = "sempre"              # ou, por exemplo, "22:00-06:00"
 intervalo_segundos = 120        # espera minima entre avisos da mesma camera
+clipe_segundos = 20             # quanto o clipe mostra depois do movimento; 0 = sem clipes
 
 # Camera de demonstracao: valida o hub sem camera real. Apague este bloco depois.
 [[camera]]

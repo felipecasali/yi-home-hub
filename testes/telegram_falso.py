@@ -51,9 +51,12 @@ class Api(BaseHTTPRequestHandler):
             foto = re.search(rb"image/jpeg\r\n\r\n(\xff\xd8.*\xff\xd9)", corpo, re.S)
             if foto:
                 (PASTA / "foto.jpg").write_bytes(foto[1])
+            video = re.search(rb"video/mp4\r\n\r\n(.*)\r\n--", corpo, re.S)
+            if video:
+                (PASTA / "clipe.mp4").write_bytes(video[1])
             texto = campos.get("text") or campos.get("caption")
             with SAIDA.open("a") as f:
-                f.write(f"{campos['chat_id']} {'FOTO' if foto else 'TEXTO'} {texto!r}\n")
+                f.write(f"{campos['chat_id']} {'FOTO' if foto else 'VIDEO' if video else 'TEXTO'} {texto!r}\n")
         dados = json.dumps({"ok": codigo == 200, "result": r}).encode()
         self.send_response(codigo)
         self.send_header("Content-Length", str(len(dados)))

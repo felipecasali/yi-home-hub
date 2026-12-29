@@ -79,13 +79,15 @@ def carregar(arquivo=None):
     if not isinstance(hub["dias_gravacao"], int) or hub["dias_gravacao"] < 1:
         raise Erro("dias_gravacao precisa ser um numero inteiro, 1 ou mais.")
 
-    a = hub["alertas"] = {"horario": "sempre", "intervalo_segundos": 120,
+    a = hub["alertas"] = {"horario": "sempre", "intervalo_segundos": 120, "clipe_segundos": 20,
                           **dados.get("alertas", {})}
     hora = r"([01]\d|2[0-3]):[0-5]\d"
     if a["horario"] != "sempre" and not re.fullmatch(f"{hora}-{hora}", str(a["horario"])):
         raise Erro('horario em [alertas] deve ser "sempre" ou como "22:00-06:00".')
     if not isinstance(a["intervalo_segundos"], int) or a["intervalo_segundos"] < 0:
         raise Erro("intervalo_segundos em [alertas] precisa ser um numero inteiro.")
+    if not isinstance(a["clipe_segundos"], int) or not 0 <= a["clipe_segundos"] <= 120:
+        raise Erro("clipe_segundos em [alertas] deve ser de 0 (sem clipes) a 120.")
 
     cameras = dados.get("camera", [])
     if not cameras:

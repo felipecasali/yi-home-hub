@@ -35,6 +35,10 @@ nome = "sala"
 demo = true
 gravar = "nao"
 [[camera]]
+nome = "varanda"
+demo = true
+movimento = "camera"
+[[camera]]
 nome = "porta"
 ip = "127.0.0.1:9"
 [[camera]]
@@ -64,6 +68,7 @@ docker run -d --name yi-cam-teste --network host -v "$T/cam.yml:/mediamtx.yml:ro
 sleep 1
 for s in 1:1280x720 2:640x360; do
   ffmpeg -loglevel error -re -f lavfi -i "color=gray:s=${s#*:}:r=15,noise=alls=12:allf=t[f];color=white:s=100x160:r=15[v];[f][v]overlay=x='if(lt(mod(t,35),25),-200,(mod(t,35)-25)*60)':y=100" \
+    -f lavfi -i sine=r=8000 -c:a pcm_alaw -ac 1 \
     -c:v libx264 -preset ultrafast -g 30 -pix_fmt yuv420p -rtsp_transport tcp \
     -f rtsp "rtsp://camera:p%40ss%231@127.0.0.1:1554/stream${s%%:*}" 2>/dev/null &
 done
@@ -95,6 +100,11 @@ espera 45 "FOTO.*Movimento: quintal"
 sinais() { wc -l < tg/sinais.txt; }
 [ "$(sinais)" -gt 2 ] && echo "ok: sinal de vida"
 
+espera 40 "VIDEO.*Movimento: quintal"
+MEDIDAS=$(ffprobe -v error -show_entries stream=codec_name,width:format=duration -of csv=p=0 tg/clipe.mp4 | tr '\n' ' ')
+echo "clipe do quintal: $MEDIDAS"
+[[ "$MEDIDAS" =~ ^h264,1280.*aac.*\ (29|30|31)\. ]] || { echo "FALHA: clipe errado"; exit 1; }
+[ -z "$(ffmpeg -v error -i tg/clipe.mp4 -f null - 2>&1)" ] || { echo "FALHA: clipe com defeito"; exit 1; }
 camera porta status online -r
 camera sala motion_detection motion_start
 espera 25 "FOTO.*Movimento: sala"
@@ -105,9 +115,12 @@ if grep -q Pessoa tg/saida.txt; then echo "FALHA: avisou desligado"; exit 1; fi
 
 # Sem internet, o aviso espera e chega depois.
 echo /ligar >> tg/entrada.txt; espera 10 "o tempo todo.'$"
-touch tg/caiu; camera sala motion_detection human; sleep 4
+touch tg/caiu; camera sala motion_detection human; camera varanda motion_detection human; sleep 26
+docker compose restart -t 1 alertas >/dev/null 2>&1; sleep 4  # o clipe na fila precisa sobreviver
+camera sala motion_detection human; sleep 2
 if grep -q Pessoa tg/saida.txt; then exit 1; fi
-rm tg/caiu; espera 20 "FOTO.*Pessoa: sala"
+rm tg/caiu; espera 20 "FOTO.*Pessoa: sala"; espera 30 "VIDEO.*Pessoa: varanda"
+[ -z "$(ls estado/clipes/*.json 2>/dev/null)" ] && [ "$(grep -c "VIDEO.*varanda" tg/saida.txt)" = 1 ]
 
 # O broker reinicia e os alertas se religam; senha errada e recusada.
 docker compose stop -t 1 mosquitto >/dev/null 2>&1; sleep 1; A=$(sinais); sleep 3

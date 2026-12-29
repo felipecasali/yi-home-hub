@@ -55,7 +55,7 @@ As gravações são apagadas após `dias_gravacao` dias, ou antes se o disco fic
 
 ## Alertas no Telegram
 
-O hub manda uma foto quando uma câmera detecta movimento e avisa quando uma câmera fica sem imagem por mais de dois minutos.
+O hub manda uma foto quando uma câmera detecta movimento, depois um clipe de 30 segundos (10 antes e 20 depois), e avisa quando uma câmera fica sem imagem por mais de dois minutos.
 
 1. Rode `./hub.py telegram` e siga as instruções: criar o bot, criar o grupo, mandar o código.
 2. Rode `./instalar.sh`. O grupo recebe "Hub ligado".
@@ -69,7 +69,10 @@ O horário e o intervalo entre avisos ficam em `[alertas]`, no `cameras.toml`. Q
 [alertas]
 horario = "22:00-06:00"
 intervalo_segundos = 120
+clipe_segundos = 20    # depois do movimento; 0 desliga os clipes, 120 é o máximo
 ```
+
+Sem internet, os clipes esperam na fila (até 500) e seguem quando ela volta, se a gravação ainda existir. Eles ficam no grupo, sem criptografia de ponta a ponta, até alguém apagar. Para apagar sozinhos, ative a exclusão automática nas configurações do grupo. Câmera com `gravar = "nao"` não tem clipe.
 
 ### Aviso quando o hub some
 
@@ -88,7 +91,7 @@ O serviço só recebe o sinal e o endereço de internet da casa, nunca imagens. 
 
 ## Ainda não faz
 
-Detecção de pessoas pelo hub e cópia das gravações fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
+Detecção de pessoas pelo hub e cópia da gravação contínua fora da casa. O Frigate, que faria a detecção, não roda em processador sem AVX2, como o Core 2 Duo.
 
 ## Testes
 
