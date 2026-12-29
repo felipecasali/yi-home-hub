@@ -77,6 +77,17 @@ curl -s --noproxy "$IP" -D - "http://$IP:1984/" | { ! grep -i set-cookie; }
 [ "$(ws -b "$COOKIE")" = 101 ] && [ "$(ws)" = 401 ] && [ "$(ws -b "${COOKIE}x")" = 401 ]
 echo "Login unico: OK"
 
+# Icone e nome do app saem sem senha, mas nunca com o cookie de login.
+for u in manifest.json apple-touch-icon.png icone-192.png icone-512.png; do
+  R=$(curl -s --noproxy "$IP" -o /dev/null -D - "http://$IP:1984/$u")
+  grep -q ' 200' <<<"$R" || { echo "FALHA: $u pede senha"; exit 1; }
+  if grep -qi 'yi_hub' <<<"$R"; then echo "FALHA: $u entrega o login"; exit 1; fi
+done
+for u in "" index.html historico.html manifest.json/ icone-192.png/../api/streams api/streams; do
+  [ "$(curl -s --path-as-is --noproxy "$IP" -o /dev/null -w '%{http_code}' "http://$IP:1984/$u")" = 401 ] || { echo "FALHA: /$u sem senha"; exit 1; }
+done
+echo "App: OK"
+
 # Historico: lista e trecho de video so com senha, e o MediaMTX nao aparece na rede.
 H="http://$IP:1984/historico"
 ARQ=$(curl -s --noproxy "$IP" -b "$COOKIE" "$H/arquivos/entrada/" | grep -o '20[0-9_-]*[Z+-][0-9]*\.mp4' | head -1)

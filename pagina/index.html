@@ -2,11 +2,21 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Câmeras">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icone-192.png">
 <title>Câmeras</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px system-ui, sans-serif; }
-  #grade { display: grid; min-height: 100%; gap: 4px; place-content: center; }
+  #grade { display: grid; min-height: 100%; box-sizing: border-box;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    gap: 4px; place-content: center; }
   .camera { position: relative; aspect-ratio: 16 / 9; background: #161616; overflow: hidden;
             padding: 0; border: 0; color: inherit; font: inherit; cursor: pointer; }
   .camera:focus-visible { outline: 3px solid #6cb2ff; outline-offset: -3px; }
@@ -20,7 +30,8 @@
   .aviso.foto { background-color: #000; place-content: end center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
   .camera:not(.parada) .aviso { display: none; }
   .ampliada .camera:not(.foco) { display: none; }
-  #historico { position: fixed; top: 10px; right: 10px; z-index: 2; padding: 10px 14px; border-radius: 6px;
+  #historico { position: fixed; top: calc(10px + env(safe-area-inset-top));
+               right: calc(10px + env(safe-area-inset-right)); z-index: 2; padding: 10px 14px; border-radius: 6px;
                background: rgb(0 0 0 / .65); color: #fff; text-decoration: none; }
   #historico:focus-visible { outline: 3px solid #6cb2ff; }
   #vazio { padding: 24px; text-align: center; }
@@ -57,7 +68,9 @@ customElements.define('camera-ao-vivo', class extends VideoRTC {
 function organizar() {
   const n = grade.classList.contains('ampliada') ? 1 : grade.children.length;
   if (!n) return;
-  const W = document.documentElement.clientWidth, H = window.innerHeight;
+  const e = getComputedStyle(grade);  // desconta o entalhe do celular
+  const W = document.documentElement.clientWidth - parseFloat(e.paddingLeft) - parseFloat(e.paddingRight);
+  const H = window.innerHeight - parseFloat(e.paddingTop) - parseFloat(e.paddingBottom);
   let colunas = 1, largura = W;
   if (n === 1 || W > H) {
     largura = 0;
@@ -168,6 +181,12 @@ async function iniciar() {
 }
 
 addEventListener('resize', organizar);
+// Aberto como app nao ha botao de recarregar: ao voltar depois de um tempo, busca a versao nova.
+let escondida = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) escondida = Date.now();
+  else if (escondida && Date.now() - escondida > 600000) location.reload();
+});
 addEventListener('keydown', e => {
   if (e.key === 'Escape') grade.querySelector('.foco')?.click();
 });

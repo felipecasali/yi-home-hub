@@ -47,6 +47,7 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Ver no celular, na mesma rede | Abra `http://<ip-do-notebook>:1984` com o usuário e a senha do hub |
 | Entrar sem repetir a senha | O login vale 30 dias em cada aparelho. Para desconectar todos, troque a senha no `cameras.toml` e rode `./instalar.sh` |
 | Ampliar uma câmera, com som | Toque ou clique nela; de novo para voltar à grade |
+| Abrir como app | No iPhone e iPad: Safari, **Compartilhar > Adicionar à Tela de Início**. No Mac: Safari, **Arquivo > Adicionar ao Dock**. O app pode pedir a senha uma vez. Ele guarda o endereço: se o IP do notebook mudar, adicione de novo |
 | Entender o aviso na câmera | "A câmera não está mandando vídeo ao hub": veja a câmera e o Wi-Fi dela. "Este aparelho não tocou o vídeo": o hub tem imagem, e o problema está no celular ou no Wi-Fi dele. Nos dois casos a tela tenta de novo sozinha |
 | Ver só algumas câmeras | Abra `http://<ip-do-notebook>:1984/?src=entrada&src=fundos` |
 | Ver as gravações | Botão **Gravações** na tela, ou `/historico.html` no mesmo endereço: escolha a câmera e o dia e toque na linha do tempo. Amarelo é movimento (só com os alertas do Telegram ligados) |

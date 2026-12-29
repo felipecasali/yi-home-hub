@@ -204,6 +204,13 @@ http {{
             proxy_pass http://127.0.0.1:{PORTA_HISTORICO}/get$is_args$args;
             proxy_buffering off;
         }}
+        # O aparelho busca o icone e o nome do app sem mandar a senha. O add_header daqui
+        # substitui o de cima: sem ele, o cookie de login sairia para qualquer um.
+        location ~ ^/(manifest[.]json|apple-touch-icon[.]png|icone-[0-9]+[.]png)$ {{
+            auth_basic off;
+            add_header Cache-Control "max-age=86400";
+            proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
+        }}
         location / {{
             proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
             proxy_http_version 1.1;
