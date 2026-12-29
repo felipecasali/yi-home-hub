@@ -52,6 +52,7 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Copiar gravações | **Baixar 5 min** na mesma página, ou a pasta `gravacoes/<camera>/`, com um arquivo a cada 10 minutos |
 | Mudar ou incluir câmera | Edite o `cameras.toml` e rode `./instalar.sh` |
 | Saber se está tudo funcionando | `./hub.py verificar` |
+| Descobrir por que o computador travou | `tail -n 30 estado/medidas/$(date +%F).txt`: carga, memória, temperatura, rede, disco e programas que mais usam o processador, a cada minuto, por 14 dias |
 
 As gravações são apagadas após `dias_gravacao` dias, ou antes se o disco ficar com menos de `espaco_livre_gb`.
 

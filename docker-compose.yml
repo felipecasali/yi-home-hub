@@ -1,6 +1,10 @@
+# mem_limit: um vazamento reinicia so aquela parte, em vez de travar o computador.
+# cpu_shares: na disputa pelo processador, gravar vem antes de detectar movimento.
 services:
   go2rtc:
     image: alexxit/go2rtc:1.11.0
+    mem_limit: 512m
+    cpu_shares: 1024
     network_mode: host
     restart: unless-stopped
     volumes:
@@ -10,6 +14,8 @@ services:
   # Porta de entrada: pede a senha uma vez e repassa para o go2rtc.
   entrada:
     image: nginx:1.28-alpine
+    mem_limit: 128m
+    cpu_shares: 1024
     network_mode: host
     restart: unless-stopped
     user: "${HUB_UID}:${HUB_GID}"
@@ -23,6 +29,8 @@ services:
 
   mediamtx:
     image: bluenviron/mediamtx:1.23.0
+    mem_limit: 512m
+    cpu_shares: 1024
     network_mode: host
     restart: unless-stopped
     user: "${HUB_UID}:${HUB_GID}"
@@ -34,6 +42,8 @@ services:
   # Os dois abaixo so ligam depois de ./hub.py telegram.
   mosquitto:
     image: eclipse-mosquitto:2.0.22
+    mem_limit: 64m
+    cpu_shares: 512
     profiles: [alertas]
     network_mode: host
     restart: unless-stopped
@@ -45,6 +55,8 @@ services:
 
   alertas:
     image: alexxit/go2rtc:1.11.0  # ja tem o Python e o ffmpeg
+    mem_limit: 1200m
+    cpu_shares: 256
     profiles: [alertas]
     network_mode: host
     restart: unless-stopped
@@ -60,6 +72,8 @@ services:
   # So liga se houver uma camera com modelo = "kasa".
   ec71:
     image: yi-hub-ec71
+    mem_limit: 384m
+    cpu_shares: 512
     pull_policy: never
     profiles: [kasa]
     network_mode: host

@@ -30,9 +30,10 @@ printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHa
   sudo tee /etc/systemd/logind.conf.d/yi-hub.conf >/dev/null
 sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
 
-echo "== Limpeza de disco a cada 10 minutos"
+echo "== Limpeza de disco a cada 10 minutos e medidas a cada minuto"
 ( crontab -l 2>/dev/null | grep -v '# yi-hub$' || true
-  echo "*/10 * * * * \"$AQUI/hub.py\" limpar >/dev/null 2>&1 # yi-hub" ) | crontab -
+  echo "*/10 * * * * \"$AQUI/hub.py\" limpar >/dev/null 2>&1 # yi-hub"
+  echo "* * * * * nice \"$AQUI/hub.py\" medir >/dev/null 2>&1 # yi-hub" ) | crontab -
 
 echo "== Tela cheia ao entrar no sistema"
 mkdir -p ~/.config/autostart

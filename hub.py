@@ -2,6 +2,7 @@
 """Hub de cameras Yi: gera a configuracao, verifica e limpa gravacoes.
 
 Uso: ./hub.py iniciar | configurar | verificar | limpar | url
+     ./hub.py medir      anota a saude do computador em estado/medidas (o cron roda a cada minuto)
      ./hub.py telegram   liga os alertas a um grupo do Telegram
      ./hub.py vigia      liga o aviso de fora da casa, para quando o hub sumir
      ./hub.py tapo       testa e inclui uma camera Tapo com fio
@@ -18,6 +19,7 @@ import re
 import secrets
 import shutil
 import socket
+import subprocess
 import sys
 import time
 import tomllib
@@ -582,8 +584,50 @@ def limpar(hub, livre=None):
     print(f"{apagados} gravacao(oes) apagada(s).")
 
 
+def medir(hub):
+    """Uma linha por minuto: se o computador travar, as ultimas mostram o que acontecia."""
+    def ler(arquivo):
+        try:
+            return Path(arquivo).read_text()
+        except OSError:  # Alguns sensores existem e nao respondem.
+            return ""
+
+    def rodar(*cmd):
+        try:
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=10,
+                                  env={**os.environ, "LC_ALL": "C"}).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+
+    mem = {k: int(v) // 1024 for k, v in re.findall(r"(\w+):\s+(\d+) kB", ler("/proc/meminfo"))}
+    graus = [int(t) // 1000 for p in ("thermal/thermal_zone*/temp", "hwmon/hwmon*/temp*_input")
+             for f in Path("/sys/class").glob(p) if (t := ler(f).strip()).isdigit()]
+    rota = re.search(r"default via (\S+) dev (\S+)", rodar("ip", "route"))
+    rede = "sem rota"
+    if rota:
+        ok = re.search(r"time=([\d.]+)", rodar("ping", "-c1", "-W3", rota[1]))
+        rede = f"{rota[2]} {ok[1]}ms" if ok else f"{rota[2]} SEM RESPOSTA do roteador"
+    # Duas leituras, porque a primeira do top mostra a media desde o inicio.
+    ativos = [x.split() for x in rodar("top", "-b", "-n2", "-d2", "-w200").rpartition("PID USER")[2].splitlines()[1:4]]
+    agora = time.localtime()
+    linha = (f"{time.strftime('%H:%M:%S', agora)} carga {os.getloadavg()[0]:.1f}/{os.cpu_count()}"
+             f" | livre {mem.get('MemAvailable', 0)} de {mem.get('MemTotal', 0)} MB"
+             f", swap {mem.get('SwapTotal', 0) - mem.get('SwapFree', 0)} MB"
+             f" | {max(graus, default='?')} C | rede {rede}"
+             f" | disco {shutil.disk_usage(pasta_gravacoes(hub)).free / 1e9:.1f} GB"
+             f" | {', '.join(f'{x[11]} {x[8]}%' for x in ativos if len(x) > 11)}\n")
+    pasta = RAIZ / "estado" / "medidas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    for velho in sorted(pasta.glob("*.txt"))[:-14]:
+        velho.unlink()
+    with (pasta / time.strftime("%Y-%m-%d.txt", agora)).open("a") as f:
+        f.write(linha)
+        f.flush()
+        os.fsync(f.fileno())  # precisa estar no disco se tudo parar agora
+
+
 def main(args):
-    if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url",
+    if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url", "medir",
                                          "telegram", "mqtt", "vigia", "kasa", "tapo"):
         print(__doc__)
         return 2
@@ -620,6 +664,8 @@ def main(args):
         return verificar(hub, cameras)
     elif args[0] == "limpar":
         limpar(hub)
+    elif args[0] == "medir":
+        medir(hub)
     else:
         print(url_tela(cameras))
     return 0
