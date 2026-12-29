@@ -11,7 +11,6 @@ import sys
 import time
 
 sys.path[:0] = ["/ponte", "/ponte/.vendor/python-kasa"]
-SEM_VERIFICAR = "--sem-verificar" in sys.argv
 ERROS = {-20601: "senha incorreta", -20600: "conta nao encontrada", -20004: "tentativas demais",
          -20675: "a conta usa verificacao em duas etapas", -20677: "a conta usa verificacao em duas etapas"}
 
@@ -41,18 +40,11 @@ def main():
         return texto[:400]
 
     logging.disable(logging.CRITICAL)  # os registros da ponte podem conter dados da sessao
-    import requests
+    import nuvem
     from kasa.transports import tpaptransport
     import probe_noc
 
-    # A ponte original nao confere o certificado da nuvem, e e para la que a senha vai.
-    post = requests.post
-
-    def post_nuvem(url, **k):
-        k["verify"] = not SEM_VERIFICAR
-        return post(url, **k)
-    tpaptransport.requests = type("Pedidos", (), {"post": staticmethod(post_nuvem)})
-
+    # A ponte original nao confere o servidor da nuvem, e e para la que a senha vai.
     login = tpaptransport.NOCClient._login
 
     def login_explicado(self, usuario, chave):
@@ -62,13 +54,13 @@ def main():
             raise RuntimeError("LOGIN") from None
 
     def post_login(url, **k):
-        r = post_nuvem(url, **k)
+        r = nuvem.post(url, **k)
         if k.get("json", {}).get("method") == "login":
             codigo = r.json().get("error_code", 0)
             if codigo:
                 raise RuntimeError(f"a TP-Link recusou o login: {ERROS.get(codigo, 'codigo')} ({codigo})")
         return r
-    tpaptransport.requests.post = staticmethod(post_login)
+    tpaptransport.requests = type("Pedidos", (), {"post": staticmethod(post_login)})
     tpaptransport.NOCClient._login = login_explicado
 
     print("\n2. Pedindo a chave do video (nuvem da TP-Link e camera)...")
@@ -79,8 +71,8 @@ def main():
     except Exception as e:
         texto = limpo(e)
         if "CERTIFICATE_VERIFY_FAILED" in str(e) or "SSLCertVerification" in str(e):
-            parar("2. nuvem da TP-Link", "O certificado do servidor nao pode ser conferido, entao "
-                  "sua senha NAO foi enviada.")
+            parar("2. nuvem da TP-Link", "O servidor nao provou ser da TP-Link, entao sua senha NAO "
+                  f"foi enviada.\n{texto[-250:]}")
         sessao = "sessao aberta na camera" if "session established" in saida.getvalue() else \
                  "sem sessao na camera"
         parar("2. chave do video", f"{texto}\n({sessao})")
