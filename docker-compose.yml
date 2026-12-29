@@ -7,6 +7,18 @@ services:
       - ./gerado/go2rtc.yaml:/config/go2rtc.yaml:ro
       - ./pagina:/pagina:ro
 
+  # Porta de entrada: pede a senha uma vez e repassa para o go2rtc.
+  entrada:
+    image: nginx:1.28-alpine
+    network_mode: host
+    restart: unless-stopped
+    user: "${HUB_UID}:${HUB_GID}"
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    depends_on: [go2rtc]
+    volumes:
+      - ./gerado/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./gerado/senha_hub:/etc/nginx/senha_hub:ro
+
   mediamtx:
     image: bluenviron/mediamtx:1.23.0
     network_mode: host

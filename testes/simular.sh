@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sobe o hub numa pasta temporaria, com duas cameras simuladas, e verifica.
 set -euo pipefail
+[ "$(id -u)" != 0 ] || { echo "Rode sem sudo, como o hub roda de verdade."; exit 1; }
 RAIZ=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 export COMPOSE_PROJECT_NAME=yi-hub-teste
@@ -67,6 +68,15 @@ SEM=$(curl -s --noproxy "$IP" -o /dev/null -w '%{http_code}' "http://$IP:1984/ap
 COM=$(curl -s --noproxy "$IP" -o /dev/null -w '%{http_code}' -u 'hub:teste-á#1' "http://$IP:1984/api/streams")
 echo "Pela rede: sem senha $SEM, com senha $COM"
 [ "$SEM" = 401 ] && [ "$COM" = 200 ]
+# O video (WebSocket) aceita o cookie sozinho, e so com ele: o Safari nao repete a senha ali.
+ws() { curl -s --noproxy "$IP" -o /dev/null -w '%{http_code}' -m 3 --http1.1 -H 'Connection: Upgrade' \
+  -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGVzdGVkb2h1YjEyMzQ1Ng==' \
+  "$@" "http://$IP:1984/api/ws?src=entrada" || true; }
+COOKIE=$(curl -s --noproxy "$IP" -o /dev/null -D - -u 'hub:teste-á#1' "http://$IP:1984/" | grep -oi 'yi_hub=[0-9a-f]*')
+curl -s --noproxy "$IP" -D - "http://$IP:1984/" | { ! grep -i set-cookie; }
+[ "$(ws -b "$COOKIE")" = 101 ] && [ "$(ws)" = 401 ] && [ "$(ws -b "${COOKIE}x")" = 401 ]
+echo "Login unico: OK"
+if curl -s --noproxy "$IP" -m 3 "http://$IP:1985/" >/dev/null; then echo "FALHA: 1985 aberta na rede"; exit 1; fi
 
 # Uma camera que cai precisa ser denunciada.
 jobs -p | xargs -r kill 2>/dev/null; docker stop -t 1 yi-cam-teste >/dev/null; sleep 5

@@ -20,6 +20,7 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Para | Faça |
 | --- | --- |
 | Ver no celular, na mesma rede | Abra `http://<ip-do-notebook>:1984` com o usuário e a senha do hub |
+| Entrar sem repetir a senha | O login vale 30 dias em cada aparelho. Para desconectar todos, troque a senha no `cameras.toml` e rode `./instalar.sh` |
 | Ampliar uma câmera, com som | Toque ou clique nela; de novo para voltar à grade |
 | Ver só algumas câmeras | Abra `http://<ip-do-notebook>:1984/?src=entrada&src=fundos` |
 | Ver as gravações | Pasta `gravacoes/<camera>/`, um arquivo a cada 10 minutos |

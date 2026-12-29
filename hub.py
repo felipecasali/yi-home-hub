@@ -7,6 +7,7 @@ Uso: ./hub.py iniciar | configurar | verificar | limpar | url
 """
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -23,7 +24,8 @@ from urllib.parse import quote
 import alertas
 
 RAIZ = Path(__file__).resolve().parent
-PORTA = 1984
+PORTA = 1984          # a que o navegador abre (nginx, com senha)
+PORTA_GO2RTC = 1985   # interna, so neste computador
 CAMINHO = {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"}
 
 
@@ -59,6 +61,8 @@ def carregar(arquivo=None):
            "pasta_gravacoes": "gravacoes", **dados.get("hub", {})}
     if not hub["senha"] or hub["senha"] == "troque-esta-senha":
         raise Erro("Defina uma senha propria em [hub].")
+    if not re.fullmatch(r"[\w.@-]+", str(hub["usuario"])):
+        raise Erro("O usuario em [hub] so pode ter letras, numeros, ponto, @, _ e -.")
     if not isinstance(hub["dias_gravacao"], int) or hub["dias_gravacao"] < 1:
         raise Erro("dias_gravacao precisa ser um numero inteiro, 1 ou mais.")
 
@@ -105,12 +109,70 @@ def url_rtsp(c, qualidade):
 def config_go2rtc(hub, cameras):
     # JSON tambem e YAML valido, e escapa qualquer caractere das senhas.
     return {
-        "api": {"listen": f":{PORTA}", "username": hub["usuario"], "password": hub["senha"],
-                "static_dir": "/pagina"},
+        "api": {"listen": f"127.0.0.1:{PORTA_GO2RTC}", "static_dir": "/pagina"},
         "rtsp": {"listen": "127.0.0.1:8554"},
         "streams": {c["nome"]: DEMO if c.get("demo") else url_rtsp(c, "baixa")
                     for c in cameras},
     }
+
+
+def config_nginx(sessao):
+    """Pede a senha uma vez e deixa um cookie.
+
+    O Safari nao repete a senha do navegador no WebSocket do video, e por isso
+    pedia login de novo. O cookie vai em todos os pedidos.
+    """
+    return f"""pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events {{}}
+http {{
+    access_log off;
+    client_body_temp_path /tmp/corpo;
+    proxy_temp_path /tmp/proxy;
+    fastcgi_temp_path /tmp/f;
+    uwsgi_temp_path /tmp/u;
+    scgi_temp_path /tmp/s;
+    map "$remote_addr|$cookie_yi_hub" $pedir_senha {{
+        default "Hub de cameras";
+        "~^127\\.0\\.0\\.1\\|" off;
+        "~\\|{sessao}$" off;
+    }}
+    map $http_upgrade $conexao {{ default upgrade; "" close; }}
+    server {{
+        listen {PORTA};
+        location / {{
+            auth_basic $pedir_senha;
+            auth_basic_user_file /etc/nginx/senha_hub;
+            # So sai em resposta autorizada (2xx e 3xx), nunca junto do 401.
+            add_header Set-Cookie "yi_hub={sessao}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax";
+            proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header Authorization "";
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $conexao;
+            proxy_buffering off;
+            proxy_read_timeout 1h;
+        }}
+    }}
+}}
+"""
+
+
+def sessao_do_hub(hub):
+    """Segredo do cookie: fica o mesmo entre instalacoes e muda se a senha mudar."""
+    arquivo = RAIZ / "gerado" / "chave_sessao"
+    if not arquivo.exists():
+        escrever_privado(arquivo, secrets.token_hex(32))
+    login = f"{hub['usuario']}:{hub['senha']}"
+    return hmac.new(arquivo.read_bytes(), login.encode(), "sha256").hexdigest()
+
+
+def senha_nginx(hub):
+    # Resumo com sal: o nginx nao aceita ":" numa senha em texto puro.
+    sal = secrets.token_bytes(12)
+    resumo = hashlib.sha1(hub["senha"].encode() + sal).digest() + sal
+    return f"{hub['usuario']}:{{SSHA}}{base64.b64encode(resumo).decode()}\n"
 
 
 def config_mediamtx(hub, cameras):
@@ -239,6 +301,8 @@ def configurar(hub, cameras):
         (saida / nome).write_text(json.dumps(dados, indent=2) + "\n", encoding="utf-8")
         # Legivel pelo usuario do container; a pasta 0700 protege no notebook.
         (saida / nome).chmod(0o644)
+    escrever_privado(saida / "nginx.conf", config_nginx(sessao_do_hub(hub)))
+    escrever_privado(saida / "senha_hub", senha_nginx(hub))
     (RAIZ / "estado").mkdir(exist_ok=True)
     seg = ler_segredos()
     if seg:
