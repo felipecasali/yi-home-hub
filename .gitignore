@@ -1,0 +1,5 @@
+cameras.toml
+.env
+gerado/
+gravacoes/
+__pycache__/

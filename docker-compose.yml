@@ -1,0 +1,17 @@
+services:
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./gerado/go2rtc.yaml:/config/go2rtc.yaml:ro
+
+  mediamtx:
+    image: bluenviron/mediamtx:1.23.0
+    network_mode: host
+    restart: unless-stopped
+    user: "${HUB_UID}:${HUB_GID}"
+    volumes:
+      - ./gerado/mediamtx.yml:/mediamtx.yml:ro
+      - ${HUB_GRAVACOES}:/gravacoes
+      - /etc/localtime:/etc/localtime:ro

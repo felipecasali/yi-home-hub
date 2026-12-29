@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Instala o hub no Linux Mint 22 ou Ubuntu 24.04. Pode rodar de novo sem problema.
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+AQUI=$PWD
+
+if [ "$(id -u)" = 0 ]; then
+  echo "Rode sem sudo: ./instalar.sh (ele pede a senha quando precisar)."; exit 1
+fi
+if [ ! -f cameras.toml ]; then
+  cp cameras.exemplo.toml cameras.toml
+  chmod 600 cameras.toml
+  echo "Criei o cameras.toml. Preencha com suas cameras e rode ./instalar.sh de novo."
+  exit 0
+fi
+chmod 600 cameras.toml
+./hub.py configurar
+
+echo "== Instalando Docker, cron e curl"
+sudo apt-get update -qq
+sudo apt-get install -y docker.io docker-compose-v2 cron curl
+sudo systemctl enable --now docker cron
+sudo usermod -aG docker "$USER"
+
+echo "== Mantendo o notebook ligado com a tampa fechada (vale apos reiniciar)"
+sudo mkdir -p /etc/systemd/logind.conf.d
+printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\n' |
+  sudo tee /etc/systemd/logind.conf.d/yi-hub.conf >/dev/null
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target >/dev/null
+
+echo "== Limpeza de disco a cada 10 minutos"
+( crontab -l 2>/dev/null | grep -v '# yi-hub$' || true
+  echo "*/10 * * * * \"$AQUI/hub.py\" limpar >/dev/null 2>&1 # yi-hub" ) | crontab -
+
+echo "== Tela cheia ao entrar no sistema"
+mkdir -p ~/.config/autostart
+cat > ~/.config/autostart/yi-hub.desktop <<D
+[Desktop Entry]
+Type=Application
+Name=Hub de cameras
+Exec="$AQUI/tela.sh"
+D
+
+echo "== Ligando o hub"
+sudo docker compose up -d --force-recreate
+echo
+echo "Pronto. Espere um minuto e rode: ./hub.py verificar"
+echo "Tela: $(./hub.py url)"
