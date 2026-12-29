@@ -16,6 +16,8 @@
           background: rgb(0 0 0 / .65); }
   .aviso { position: absolute; inset: 0; display: grid; place-content: center; background: rgb(60 0 0 / .8);
            font-weight: 600; }
+  .aviso { background-size: contain; background-position: center; background-repeat: no-repeat; padding: 12px; }
+  .aviso.foto { background-color: #000; place-content: end center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
   .camera:not(.parada) .aviso { display: none; }
   .ampliada .camera:not(.foco) { display: none; }
   #historico { position: fixed; top: 10px; right: 10px; z-index: 2; padding: 10px 14px; border-radius: 6px;
@@ -38,6 +40,16 @@ customElements.define('camera-ao-vivo', class extends VideoRTC {
     super.oninit();
     this.video.controls = false;
     this.video.muted = true;
+  }
+
+  // No Wi-Fi ruim o WebRTC congela no ultimo quadro sem acusar erro. Religa, e na primeira
+  // vez troca para o modo por TCP (MSE ou HLS), que atrasa um pouco mas nao perde pedacos.
+  religar() {
+    this.mode = this.mode.includes('webrtc') ? 'mse,hls,mjpeg' : 'webrtc,mse,hls,mjpeg';
+    clearTimeout(this.reconnectTID);
+    this.reconnectTID = 0;
+    this.ondisconnect();
+    this.onconnect();
   }
 });
 
@@ -75,25 +87,65 @@ function criar(nome) {
     const ampliar = !grade.classList.contains('ampliada');
     grade.classList.toggle('ampliada', ampliar);
     caixa.classList.toggle('foco', ampliar);
-    if (video.video) video.video.muted = !ampliar;  // Som so na camera ampliada.
+    if (video.video) {
+      video.video.muted = !ampliar;  // Som so na camera ampliada.
+      // Com pouca bateria, o iPhone so toca depois de um toque.
+      if (video.video.paused) video.play();
+    }
     document.getElementById('historico').href =
       'historico.html' + (ampliar ? '?camera=' + encodeURIComponent(nome) : '');
     organizar();
     if (!ampliar) caixa.scrollIntoView({block: 'nearest'});
   };
 
+  // Pede uma foto ao hub, para saber se quem falhou foi a camera ou este aparelho.
+  async function explicar() {
+    let texto = 'Sem imagem: a câmera não está mandando vídeo ao hub', fundo = '';
+    try {
+      const r = await fetch('api/frame.jpeg?src=' + encodeURIComponent(nome), {cache: 'no-store'});
+      const foto = r.ok ? await r.blob() : null;
+      if (foto?.size) {
+        texto = `Este aparelho não tocou o vídeo. Foto das ${new Date().toLocaleTimeString('pt-BR')}`;
+        fundo = `url(${URL.createObjectURL(foto)})`;
+      }
+    } catch { texto = 'Sem conexão com o hub'; }
+    if (aviso.dataset.foto) URL.revokeObjectURL(aviso.dataset.foto);
+    aviso.dataset.foto = fundo.slice(4, -1);
+    aviso.textContent = texto;
+    aviso.style.backgroundImage = fundo;
+    aviso.classList.toggle('foto', !!fundo);
+  }
+
   // Um video parado parece uma cena calma: avisa quando nao chegam quadros novos.
-  let ultimo = -1, desde = Date.now();
+  let ultimo = 0, vistosAntes = 0, desde = Date.now(), vistos = 0, fonte = null, conferido = 0, tentativas = 0, religado = 0;
+  const contar = v => v.requestVideoFrameCallback(() => { vistos++; contar(v); });
   setInterval(() => {
     const v = video.video;
-    const quadros = v?.getVideoPlaybackQuality?.().totalVideoFrames ?? v?.currentTime ?? 0;
+    if (v !== fonte) { fonte = v; if (v?.requestVideoFrameCallback) contar(v); }
+    // Duas contagens, porque nem todo navegador atualiza as duas em todo tipo de video.
+    const total = v?.getVideoPlaybackQuality?.().totalVideoFrames;
+    const quadros = total ?? v?.currentTime ?? 0;
     if (document.hidden || caixa.offsetParent === null) {
       // Fora da tela nao chegam quadros; quem ja estava sem imagem continua assim.
       if (!caixa.classList.contains('parada')) desde = Date.now();
       return;
     }
-    if (quadros !== ultimo) { ultimo = quadros; desde = Date.now(); }
-    caixa.classList.toggle('parada', Date.now() - desde > SEM_IMAGEM_MS);
+    if (quadros > ultimo || vistos > vistosAntes) desde = Date.now();
+    ultimo = quadros;  // volta a zero quando religa, e isso nao conta como imagem nova
+    vistosAntes = vistos;
+    if (Date.now() - religado > 60000) tentativas = 0;
+    const bloqueado = v?.paused && v.readyState >= 1;
+    // Espera 7 s, depois 14, 21... ate 30, para nao insistir com uma camera desligada.
+    const espera = Math.min(7000 * (tentativas + 1), 30000);
+    if (!bloqueado && Date.now() - Math.max(desde, religado) > espera) {
+      tentativas++; religado = Date.now();
+      video.religar();
+    }
+    const parada = Date.now() - desde > (bloqueado ? 3000 : SEM_IMAGEM_MS);
+    caixa.classList.toggle('parada', parada);
+    if (!parada) { conferido = 0; aviso.classList.remove('foto'); aviso.style.backgroundImage = ''; }
+    else if (bloqueado) aviso.textContent = 'Toque para ver';
+    else if (Date.now() - conferido > 30000) { conferido = Date.now(); explicar(); }
   }, 1000);
   return caixa;
 }
