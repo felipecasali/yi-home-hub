@@ -147,6 +147,8 @@ class Testes(unittest.TestCase):
         d = alertas.Detector(1.0)
         d.quadro(cena(0))
         self.assertFalse(any(d.quadro(cena(0, base=180)) for _ in range(4)))  # luz acesa
+        d = alertas.Detector(1.0)  # alguem bem perto, cobrindo e descobrindo a lente
+        self.assertEqual([d.quadro(cena(0, base=b)) for b in (90, 200, 90, 200, 90)][-1], True)
 
     def test_configuracao_de_horario_invalida(self):
         arq = Path(self.dir) / "c.toml"

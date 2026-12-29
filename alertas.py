@@ -8,6 +8,7 @@ import functools
 import json
 import os
 import queue
+import select
 import socket
 import struct
 import subprocess
@@ -167,6 +168,7 @@ class Detector:
     def __init__(self, area_minima):
         self.minimo = LARGURA * ALTURA * area_minima / 100
         self.fundo, self.seguidos = None, 0
+        self.trocas = 0  # quadros em que a cena toda mudou, esquecidos aos poucos
 
     def quadro(self, q):
         if self.fundo is None:
@@ -174,9 +176,12 @@ class Detector:
             return False
         mudou = sum(1 for p, f in zip(q, self.fundo) if p - f > 25 or f - p > 25)
         if mudou > len(q) * 0.7:
-            # A cena toda mudou: luz acesa ou visao noturna. Aprende a nova e segue.
+            # A cena toda mudou: luz acesa ou visao noturna. Aprende a nova e segue. Se ela
+            # muda varias vezes em poucos segundos, e alguem bem perto da camera.
             self.fundo, self.seguidos = [float(p) for p in q], 0
-            return False
+            self.trocas += 1
+            return self.trocas > 3
+        self.trocas = max(0, self.trocas - 0.1)
         self.fundo = [f + (p - f) * 0.05 for p, f in zip(q, self.fundo)]
         self.seguidos = self.seguidos + 1 if mudou >= self.minimo else 0
         return self.seguidos >= 2  # dois quadros seguidos, para ignorar falhas de imagem
@@ -211,6 +216,7 @@ class Alertas:
         self.clipes = Path(pasta_estado) / "clipes"  # a fila fica em disco: sobrevive a reinicios
         self.fim_clipe = {}   # camera -> ate quando vai o ultimo clipe pedido
         self.anotado = {}     # (camera, tipo) -> momento da ultima anotacao
+        self.visto = {}       # camera -> ultimo movimento percebido, avisado ou nao
         self.ultimo = {}      # (camera, tipo) -> momento do ultimo aviso
         self.conectadas = {}  # camera -> True/False, conforme ela diz ao MQTT
         self.problemas = {}   # (camera, problema) -> [desde, ja avisado]
@@ -268,6 +274,7 @@ class Alertas:
 
     def evento(self, nome, tipo, agora=None):
         agora = agora or time.time()
+        self.visto[nome] = agora
         self.anotar(nome, tipo, agora)
         if not self.ativo(datetime.fromtimestamp(agora)):
             return
@@ -402,6 +409,9 @@ class Alertas:
                 if c["movimento"] != "nao":
                     partes.append("avisa movimento" if self.conectadas.get(nome)
                                   else "NÃO avisa movimento")
+                if nome in self.visto:
+                    partes.append("último movimento " + datetime.fromtimestamp(
+                        self.visto[nome]).strftime("%d/%m %H:%M:%S"))
                 linhas.append(f"{nome}: {', '.join(partes)}")
             linhas.append(self.descrever_vigia())
             self.avisar("\n".join(linhas))
@@ -427,12 +437,23 @@ class Alertas:
         detector, tamanho = Detector(self.cameras[nome]["area_movimento"]), LARGURA * ALTURA
         p = subprocess.Popen(
             ["ffmpeg", "-loglevel", "error", "-skip_loop_filter", "all", "-rtsp_transport", "tcp", "-timeout", "15000000",
+             # O relogio do video salta quando a camera reconecta, e o filtro fps pararia de
+             # entregar quadros. Vale a hora de chegada.
+             "-use_wallclock_as_timestamps", "1",
              "-i", f"rtsp://127.0.0.1:8554/{nome}?video", "-an", "-threads", "1",
              "-vf", f"fps=2,scale={LARGURA}:{ALTURA}:flags=area,format=gray",
              "-f", "rawvideo", "-"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
-            while len(q := p.stdout.read(tamanho)) == tamanho:
+            while True:
+                q = b""
+                while len(q) < tamanho:
+                    if not select.select([p.stdout], [], [], 30)[0]:
+                        log(f"O video de {nome} parou; ligo o detector de novo")
+                        return
+                    if not (parte := os.read(p.stdout.fileno(), tamanho - len(q))):
+                        return
+                    q += parte
                 self.conectadas[nome] = True
                 if detector.quadro(q):
                     self.evento(nome, "motion_start")
@@ -440,7 +461,7 @@ class Alertas:
             self.conectadas[nome] = False
             p.kill()
             p.wait()
-        time.sleep(5)
+            time.sleep(5)
 
     def tarefa_fotos(self):
         nome, texto = self.fotos.get()

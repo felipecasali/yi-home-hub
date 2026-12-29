@@ -108,7 +108,7 @@ echo "clipe do quintal: $MEDIDAS"
 camera porta status online -r
 camera sala motion_detection motion_start
 espera 25 "FOTO.*Movimento: sala"
-echo /status >> tg/entrada.txt; espera 25 "porta: SEM IMAGEM, avisa movimento.*Vigia externo: funcionando"
+echo /status >> tg/entrada.txt; espera 25 "porta: SEM IMAGEM, avisa movimento.*quintal: com imagem, avisa movimento, último movimento.*Vigia externo: funcionando"
 echo /desligar >> tg/entrada.txt; espera 10 "DESLIGADOS"
 camera sala motion_detection human; sleep 2
 if grep -q Pessoa tg/saida.txt; then echo "FALHA: avisou desligado"; exit 1; fi

@@ -64,6 +64,8 @@ O hub manda uma foto quando uma câmera detecta movimento, depois um clipe de 30
 2. Rode `./instalar.sh`. O grupo recebe "Hub ligado".
 3. Só para as Yi: rode `./hub.py mqtt` e preencha o que ele mostrar na página MQTT de cada câmera. O **Client ID** e o **Topics Prefix** são o nome da câmera, diferente em cada uma.
 
+A sensibilidade é o `area_movimento` de cada câmera, no `cameras.toml`: a parte da imagem, em %, que precisa mudar por cerca de um segundo. O padrão é 1.0; 0.5 é mais sensível e 2.0, menos. Som não aciona alertas. O `/status` mostra o último movimento percebido, mesmo sem aviso.
+
 No grupo: `/fotos`, `/status`, `/ligar`, `/auto`, `/desligar`. Quem estiver no grupo recebe as fotos e pode desligar os avisos.
 
 O horário e o intervalo entre avisos ficam em `[alertas]`, no `cameras.toml`. Quem já tinha o arquivo pode incluir:
