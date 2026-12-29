@@ -42,12 +42,12 @@ services:
       - ./gerado/acl:/mosquitto/config/acl:ro
 
   alertas:
-    image: python:3.13-alpine
+    image: alexxit/go2rtc:1.11.0  # ja tem o Python e o ffmpeg
     profiles: [alertas]
     network_mode: host
     restart: unless-stopped
     user: "${HUB_UID}:${HUB_GID}"
-    command: ["python3", "/alertas.py", "/alertas.json"]
+    entrypoint: ["python3", "/alertas.py", "/alertas.json"]
     volumes:
       - ./alertas.py:/alertas.py:ro
       - ./gerado/alertas.json:/alertas.json:ro

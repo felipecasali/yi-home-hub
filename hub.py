@@ -27,7 +27,13 @@ import alertas
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984          # a que o navegador abre (nginx, com senha)
 PORTA_GO2RTC = 1985   # interna, so neste computador
-CAMINHO = {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"}
+CAMINHOS = {
+    "yi": {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"},  # com yi-hack
+    "tapo": {"alta": "stream1", "baixa": "stream2"},
+    "intelbras": {"alta": "cam/realmonitor?channel=1&subtype=0",
+                  "baixa": "cam/realmonitor?channel=1&subtype=1"},
+    "outra": {},
+}
 
 
 # Imagem de teste gerada pelo proprio notebook, para validar o hub sem camera.
@@ -91,6 +97,21 @@ def carregar(arquivo=None):
         c.setdefault("gravar", "alta")
         if c["gravar"] not in ("alta", "baixa", "nao"):
             raise Erro(f"gravar de {nome} deve ser alta, baixa ou nao.")
+        c.setdefault("modelo", "yi")
+        if c["modelo"] not in CAMINHOS:
+            raise Erro(f"modelo de {nome} deve ser {', '.join(CAMINHOS)}.")
+        for q in ("alta", "baixa"):
+            c.setdefault(f"caminho_{q}", CAMINHOS[c["modelo"]].get(q))
+            if not c[f"caminho_{q}"] and not c.get("demo"):
+                raise Erro(f"Falta o caminho_{q} da camera {nome}: o fim do endereco RTSP dela.")
+        # A Yi com yi-hack avisa o movimento; nas outras, o hub compara as imagens.
+        c.setdefault("movimento", "nao" if c.get("demo") else
+                     "camera" if c["modelo"] == "yi" else "hub")
+        if c["movimento"] not in ("camera", "hub", "nao"):
+            raise Erro(f"movimento de {nome} deve ser camera, hub ou nao.")
+        c.setdefault("area_movimento", 1.0)
+        if not isinstance(c["area_movimento"], (int, float)) or not 0 < c["area_movimento"] < 50:
+            raise Erro(f"area_movimento de {nome} deve ser um numero entre 0 e 50.")
     return hub, cameras
 
 
@@ -104,7 +125,7 @@ def url_rtsp(c, qualidade):
     login = ""
     if c.get("usuario"):
         login = f"{quote(c['usuario'], safe='')}:{quote(c.get('senha', ''), safe='')}@"
-    return f"rtsp://{login}{c['ip']}/{CAMINHO[qualidade]}"
+    return f"rtsp://{login}{c['ip']}/{c['caminho_' + qualidade].lstrip('/')}"
 
 
 def config_go2rtc(hub, cameras):
@@ -225,7 +246,8 @@ def configurar_alertas(hub, cameras, seg, saida):
         "token": seg["token"], "chat": seg["chat"], "mqtt_senha": seg["mqtt_hub"],
         "usuario": hub["usuario"], "senha": hub["senha"], **hub["alertas"],
         "vigia": seg.get("vigia", ""), "conferir_segundos": 30, "tolerancia_segundos": 120,
-        "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "demo": bool(c.get("demo"))}
+        "cameras": [{"nome": c["nome"], "gravar": c["gravar"], "movimento": c["movimento"],
+                     "area_movimento": c["area_movimento"]}
                     for c in cameras]}, indent=2) + "\n")
 
 
@@ -300,13 +322,13 @@ def mostrar_mqtt(cameras):
     seg = ler_segredos()
     if not seg:
         raise Erro("Ligue os alertas antes: ./hub.py telegram")
-    reais = [c["nome"] for c in cameras if not c.get("demo")]
-    print("Na pagina do yi-hack de cada camera, abra MQTT e preencha:\n"
+    reais = [c["nome"] for c in cameras if c["movimento"] == "camera"]
+    print("So vale para as cameras Yi com yi-hack.\n\nNa pagina do yi-hack de cada camera, abra MQTT e preencha:\n"
           f"  Enabled: ligado\n  Server IP: {ip_do_hub()}\n  Server Port: 1883\n  TLS: 0\n"
           f"  Username: camera\n  Password: {seg['mqtt_camera']}\n"
           "  Client ID e Topics Prefix: o nome da camera (diferente em cada uma)\n"
           "Deixe o resto como esta, salve e reinicie a camera.\n")
-    print("Nomes: " + (", ".join(reais) or "nenhuma camera real no cameras.toml ainda"))
+    print("Nomes: " + (", ".join(reais) or "nenhuma camera Yi no cameras.toml ainda"))
 
 
 def configurar(hub, cameras):

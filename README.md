@@ -2,7 +2,10 @@
 
 Mostra as câmeras ao vivo e grava 24 horas, só na rede local. Usa [go2rtc](https://github.com/AlexxIT/go2rtc) para a imagem ao vivo e [MediaMTX](https://github.com/bluenviron/mediamtx) para gravar.
 
-As câmeras precisam do [yi-hack](https://github.com/roleoroleo/yi-hack-Allwinner-v2), com **RTSP Stream em Both**, usuário e senha.
+Aceita dois tipos de câmera:
+
+- **Yi**, com o [yi-hack](https://github.com/roleoroleo/yi-hack-Allwinner-v2) num microSD, **RTSP Stream em Both**, usuário e senha. A câmera avisa o movimento.
+- **Com RTSP próprio**, como a Tapo C100, sem cartão. O hub detecta o movimento comparando as imagens. Veja os exemplos em `cameras.exemplo.toml`.
 
 ## Instalar
 
@@ -35,7 +38,7 @@ O hub manda uma foto quando uma câmera detecta movimento e avisa quando uma câ
 
 1. Rode `./hub.py telegram` e siga as instruções: criar o bot, criar o grupo, mandar o código.
 2. Rode `./instalar.sh`. O grupo recebe "Hub ligado".
-3. Rode `./hub.py mqtt` e preencha o que ele mostrar na página MQTT de cada câmera. O **Client ID** e o **Topics Prefix** são o nome da câmera, diferente em cada uma.
+3. Só para as Yi: rode `./hub.py mqtt` e preencha o que ele mostrar na página MQTT de cada câmera. O **Client ID** e o **Topics Prefix** são o nome da câmera, diferente em cada uma.
 
 No grupo: `/fotos`, `/status`, `/ligar`, `/auto`, `/desligar`. Quem estiver no grupo recebe as fotos e pode desligar os avisos.
 

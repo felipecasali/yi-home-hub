@@ -4,11 +4,13 @@
 Roda no container "alertas", com a configuracao que o hub.py gera.
 """
 import base64
+import functools
 import json
 import os
 import queue
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -149,6 +151,32 @@ def ouvir_mqtt(host, porta, usuario, senha, topicos, ao_conectar, ao_receber):
                            corpo[inicio:].decode(errors="replace"), bool(tipo & 1))
 
 
+# ---------------------------------------------------------------- Movimento na imagem
+
+LARGURA, ALTURA = 96, 54
+
+
+class Detector:
+    """Compara cada quadro pequeno, em cinza, com o fundo aprendido da cena."""
+
+    def __init__(self, area_minima):
+        self.minimo = LARGURA * ALTURA * area_minima / 100
+        self.fundo, self.seguidos = None, 0
+
+    def quadro(self, q):
+        if self.fundo is None:
+            self.fundo = [float(p) for p in q]
+            return False
+        mudou = sum(1 for p, f in zip(q, self.fundo) if p - f > 25 or f - p > 25)
+        if mudou > len(q) * 0.7:
+            # A cena toda mudou: luz acesa ou visao noturna. Aprende a nova e segue.
+            self.fundo, self.seguidos = [float(p) for p in q], 0
+            return False
+        self.fundo = [f + (p - f) * 0.05 for p, f in zip(q, self.fundo)]
+        self.seguidos = self.seguidos + 1 if mudou >= self.minimo else 0
+        return self.seguidos >= 2  # dois quadros seguidos, para ignorar falhas de imagem
+
+
 # ---------------------------------------------------------------- Regras
 
 def no_horario(horario, agora):
@@ -208,14 +236,21 @@ class Alertas:
 
     # --- entrada: MQTT
 
+    def esquecer_mqtt(self):
+        for nome in list(self.conectadas):
+            if self.cameras[nome]["movimento"] != "hub":
+                self.conectadas.pop(nome, None)
+
     def ao_conectar(self):
-        self.conectadas.clear()
+        self.esquecer_mqtt()
         self.ouvindo = True
         log("Ouvindo as cameras")
 
     def ao_receber(self, topico, mensagem, retida):
         nome, _, assunto = topico.partition("/")
         if nome not in self.cameras:
+            return
+        if self.cameras[nome]["movimento"] == "hub":
             return
         if assunto == "status":
             self.conectadas[nome] = mensagem == "online"
@@ -283,11 +318,12 @@ class Alertas:
                            f"⚠️ {nome} está sem imagem. Ela pode ter sido desligada ou perdido o Wi-Fi.",
                            f"✅ {nome} voltou a ter imagem.")
             # Sem imagem, o primeiro aviso ja basta.
-            if not c["demo"] and imagem:
+            if c["movimento"] != "nao" and imagem:
+                dica = ("Confira a página MQTT do yi-hack nela." if c["movimento"] == "camera"
+                        else "O hub não está conseguindo ler o vídeo dela.")
                 self._problema(nome, "movimento", not self.conectadas.get(nome), agora,
-                               f"⚠️ {nome} tem imagem, mas não está enviando avisos de movimento. "
-                               "Confira a página MQTT do yi-hack nela.",
-                               f"✅ {nome} voltou a enviar avisos de movimento.")
+                               f"⚠️ {nome} tem imagem, mas está sem avisos de movimento. " + dica,
+                               f"✅ {nome} voltou a ter avisos de movimento.")
 
     def _problema(self, nome, tipo, ruim, agora, texto_ruim, texto_bom):
         chave = (nome, tipo)
@@ -313,7 +349,7 @@ class Alertas:
             linhas = [self.descrever_modo()]
             for nome, c in self.cameras.items():
                 partes = ["com imagem" if self.tem_imagem(nome) else "SEM IMAGEM"]
-                if not c["demo"]:
+                if c["movimento"] != "nao":
                     partes.append("avisa movimento" if self.conectadas.get(nome)
                                   else "NÃO avisa movimento")
                 linhas.append(f"{nome}: {', '.join(partes)}")
@@ -334,7 +370,27 @@ class Alertas:
                        ["+/motion_detection", "+/status"], self.ao_conectar, self.ao_receber)
         finally:
             self.ouvindo = False
-            self.conectadas.clear()
+            self.esquecer_mqtt()
+
+    def vigiar_imagem(self, nome):
+        """Procura movimento na imagem de baixa resolucao, a 2 quadros por segundo."""
+        detector, tamanho = Detector(self.cameras[nome]["area_movimento"]), LARGURA * ALTURA
+        p = subprocess.Popen(
+            ["ffmpeg", "-loglevel", "error", "-rtsp_transport", "tcp", "-timeout", "15000000",
+             "-i", f"rtsp://127.0.0.1:8554/{nome}?video", "-an", "-threads", "1",
+             "-vf", f"fps=2,scale={LARGURA}:{ALTURA}:flags=area,format=gray",
+             "-f", "rawvideo", "-"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            while len(q := p.stdout.read(tamanho)) == tamanho:
+                self.conectadas[nome] = True
+                if detector.quadro(q):
+                    self.evento(nome, "motion_start")
+        finally:
+            self.conectadas[nome] = False
+            p.kill()
+            p.wait()
+        time.sleep(5)
 
     def tarefa_fotos(self):
         nome, texto = self.fotos.get()
@@ -407,7 +463,7 @@ class Alertas:
                 try:
                     tarefa()
                 except Exception as e:  # Uma falha nao pode calar os alertas.
-                    log(f"{tarefa.__name__}: {type(e).__name__}: {e}")
+                    log(f"{getattr(tarefa, '__name__', 'imagem')}: {type(e).__name__}: {e}")
                     time.sleep(5)
 
         self.avisar("🟢 Hub ligado. " + self.descrever_modo() + "\n\n" + AJUDA)
@@ -415,6 +471,9 @@ class Alertas:
                    self.tarefa_saude]
         if self.cfg.get("vigia"):
             tarefas.append(self.tarefa_vigia)
+        for nome, c in self.cameras.items():
+            if c["movimento"] == "hub":
+                tarefas.append(functools.partial(self.vigiar_imagem, nome))
         threads = [threading.Thread(target=repetir, args=(t,), daemon=True) for t in tarefas]
         for t in threads:
             t.start()

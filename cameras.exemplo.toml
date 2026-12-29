@@ -24,3 +24,16 @@ demo = true
 # usuario = "camera"            # os que voce criou na pagina do yi-hack
 # senha = "senha-da-camera"
 # gravar = "alta"               # alta, baixa ou nao
+
+# Cameras que ja tem RTSP nao precisam de cartao. Exemplo com uma Tapo C100:
+# [[camera]]
+# nome = "sala"
+# modelo = "tapo"               # tapo, intelbras ou outra
+# ip = "192.168.1.32"
+# usuario = "camera"            # a "Conta da camera", criada no app Tapo
+# senha = "senha-da-camera"
+# area_movimento = 1.0          # % da imagem que precisa mudar; aumente se avisar demais
+#
+# Com modelo = "outra", informe o fim dos enderecos RTSP:
+# caminho_alta = "stream1"
+# caminho_baixa = "stream2"

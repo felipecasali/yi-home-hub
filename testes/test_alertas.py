@@ -10,7 +10,7 @@ import hub  # noqa: E402
 
 CFG = {"token": "1:x", "chat": -5, "mqtt_senha": "", "usuario": "hub", "senha": "x",
        "horario": "22:00-06:00", "intervalo_segundos": 120, "tolerancia_segundos": 0,
-       "cameras": [{"nome": "sala", "gravar": "alta", "demo": False}]}
+       "cameras": [{"nome": "sala", "gravar": "alta", "movimento": "camera", "area_movimento": 1}]}
 
 
 def hora(texto):
@@ -102,6 +102,20 @@ class Testes(unittest.TestCase):
         self.assertTrue(self.a.saudavel())
         self.a.conferido -= 700  # a conferencia das cameras travou
         self.assertFalse(self.a.saudavel())
+
+    def test_movimento_na_imagem(self):
+        n = alertas.LARGURA * alertas.ALTURA
+
+        def cena(claros, base=60, valor=200):
+            return bytes([valor] * claros + [base] * (n - claros))
+        d = alertas.Detector(1.0)  # minimo de 51,84 pixels
+        parada = [d.quadro(cena(0)) for _ in range(5)]
+        self.assertFalse(any(parada))
+        self.assertFalse(any(d.quadro(cena(20)) for _ in range(5)))  # relogio na imagem
+        self.assertEqual([d.quadro(cena(300)) for _ in range(2)], [False, True])
+        d = alertas.Detector(1.0)
+        d.quadro(cena(0))
+        self.assertFalse(any(d.quadro(cena(0, base=180)) for _ in range(4)))  # luz acesa
 
     def test_configuracao_de_horario_invalida(self):
         arq = Path(self.dir) / "c.toml"

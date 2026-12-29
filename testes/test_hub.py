@@ -37,6 +37,16 @@ class Testes(unittest.TestCase):
         self.assertEqual(list(caminhos), ["entrada"])
         self.assertTrue(caminhos["entrada"]["source"].endswith("ch0_0.h264"))
 
+    def test_modelos_com_rtsp_proprio(self):
+        _, (tapo, outra) = self.carregar(
+            BASE + CAM + 'modelo="tapo"\n' + CAM.replace("entrada", "b")
+            + 'modelo="outra"\ncaminho_alta="/a?x=1"\ncaminho_baixa="b"\n')
+        self.assertTrue(hub.url_rtsp(tapo, "alta").endswith("@10.0.0.1/stream1"))
+        self.assertTrue(hub.url_rtsp(outra, "alta").endswith("@10.0.0.1/a?x=1"))
+        self.assertEqual(tapo["movimento"], "hub")
+        with self.assertRaises(hub.Erro):
+            self.carregar(BASE + CAM + 'modelo="outra"\n')
+
     def test_exemplo_vira_demo_com_senha_propria(self):
         raiz, hub.RAIZ = hub.RAIZ, self.dir
         self.addCleanup(setattr, hub, "RAIZ", raiz)

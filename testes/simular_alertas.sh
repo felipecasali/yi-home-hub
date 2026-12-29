@@ -10,6 +10,7 @@ chmod 755 "$T"
 fim() {
   cd "$T"
   [ -f .env ] && docker compose down -t 2 >/dev/null 2>&1 || true
+  docker rm -f yi-cam-teste >/dev/null 2>&1 || true
   jobs -p | xargs -r kill 2>/dev/null || true
   rm -rf "$T"
 }
@@ -36,12 +37,43 @@ gravar = "nao"
 [[camera]]
 nome = "porta"
 ip = "127.0.0.1:9"
+[[camera]]
+nome = "quintal"
+modelo = "tapo"
+ip = "127.0.0.1:1554"
+usuario = "camera"
+senha = "p@ss#1"
 C
+# Camera com RTSP proprio: cena parada por 25 s, depois passa um vulto por 10 s.
+cat > cam.yml <<'C'
+rtspAddress: :1554
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+authInternalUsers:
+  - user: camera
+    pass: "p@ss#1"
+    permissions: [{action: read}, {action: publish}]
+paths: {all_others: {}}
+C
+docker run -d --name yi-cam-teste --network host -v "$T/cam.yml:/mediamtx.yml:ro" \
+  bluenviron/mediamtx:1.23.0 >/dev/null
+sleep 1
+for s in 1:1280x720 2:640x360; do
+  ffmpeg -loglevel error -re -f lavfi -i "color=gray:s=${s#*:}:r=15,noise=alls=12:allf=t[f];color=white:s=100x160:r=15[v];[f][v]overlay=x='if(lt(mod(t,35),25),-200,(mod(t,35)-25)*60)':y=100" \
+    -c:v libx264 -preset ultrafast -g 30 -pix_fmt yuv420p -rtsp_transport tcp \
+    -f rtsp "rtsp://camera:p%40ss%231@127.0.0.1:1554/stream${s%%:*}" 2>/dev/null &
+done
+INICIO=$SECONDS
 # Emparelhamento, como o usuario faz: token e depois o codigo no grupo.
 ( sleep 0.5; echo 123:abc ) | TELEGRAM_API=http://127.0.0.1:8099 python3 -u hub.py telegram > emp.txt &
+PAR=$!
 for _ in $(seq 40); do C=$(grep -o '/hub[0-9]*' emp.txt || true); [ -n "$C" ] && break; sleep 0.25; done
 echo "$C" >> tg/entrada.txt
-wait $!
+wait $PAR
 espera 5 "Este grupo vai receber"
 
 echo http://127.0.0.1:8099/vigia | VIGIA_PADRAO='http://127.*' python3 hub.py vigia >/dev/null
@@ -57,6 +89,9 @@ P
 docker compose up -d >/dev/null 2>&1
 espera 30 "Hub ligado"
 espera 30 "porta está sem imagem"
+[ $((SECONDS - INICIO)) -ge 25 ] || ! grep -q quintal tg/saida.txt || { echo "FALHA: alarme falso"; exit 1; }
+espera 45 "FOTO.*Movimento: quintal"
+[ $((SECONDS - INICIO)) -ge 25 ] || { echo "FALHA: avisou antes de haver movimento"; exit 1; }
 sinais() { wc -l < tg/sinais.txt; }
 [ "$(sinais)" -gt 2 ] && echo "ok: sinal de vida"
 
