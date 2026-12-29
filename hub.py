@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Hub de cameras Yi: gera a configuracao, verifica e limpa gravacoes.
 
-Uso: ./hub.py configurar | verificar | limpar | url
+Uso: ./hub.py iniciar | configurar | verificar | limpar | url
 """
 import base64
 import json
 import os
 import re
+import secrets
 import shutil
 import sys
 import time
@@ -20,8 +21,23 @@ PORTA = 1984
 CAMINHO = {"alta": "ch0_0.h264", "baixa": "ch0_1.h264"}
 
 
+# Imagem de teste gerada pelo proprio notebook, para validar o hub sem camera.
+DEMO = "ffmpeg:virtual?video=testsrc&size=640x360#video=h264"
+
+
 class Erro(Exception):
     pass
+
+
+def iniciar():
+    """Cria o cameras.toml com uma camera de demonstracao e uma senha sorteada."""
+    arquivo = RAIZ / "cameras.toml"
+    if arquivo.exists():
+        return
+    texto = (RAIZ / "cameras.exemplo.toml").read_text(encoding="utf-8")
+    texto = texto.replace("troque-esta-senha", secrets.token_urlsafe(9))
+    arquivo.touch(mode=0o600)
+    arquivo.write_text(texto, encoding="utf-8")
 
 
 def carregar(arquivo=None):
@@ -51,7 +67,7 @@ def carregar(arquivo=None):
         if nome in nomes:
             raise Erro(f"Nome de camera repetido: {nome}")
         nomes.add(nome)
-        if not c.get("ip"):
+        if not c.get("ip") and not c.get("demo"):
             raise Erro(f"Falta o ip da camera {nome}.")
         c.setdefault("gravar", "alta")
         if c["gravar"] not in ("alta", "baixa", "nao"):
@@ -64,6 +80,8 @@ def pasta_gravacoes(hub):
 
 
 def url_rtsp(c, qualidade):
+    if c.get("demo"):
+        return f"rtsp://127.0.0.1:8554/{c['nome']}"
     login = ""
     if c.get("usuario"):
         login = f"{quote(c['usuario'], safe='')}:{quote(c.get('senha', ''), safe='')}@"
@@ -75,7 +93,8 @@ def config_go2rtc(hub, cameras):
     return {
         "api": {"listen": f":{PORTA}", "username": hub["usuario"], "password": hub["senha"]},
         "rtsp": {"listen": "127.0.0.1:8554"},
-        "streams": {c["nome"]: url_rtsp(c, "baixa") for c in cameras},
+        "streams": {c["nome"]: DEMO if c.get("demo") else url_rtsp(c, "baixa")
+                    for c in cameras},
     }
 
 
@@ -175,9 +194,12 @@ def limpar(hub, livre=None):
 
 
 def main(args):
-    if len(args) != 1 or args[0] not in ("configurar", "verificar", "limpar", "url"):
+    if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url"):
         print(__doc__)
         return 2
+    if args[0] == "iniciar":
+        iniciar()
+        return 0
     try:
         hub, cameras = carregar()
     except Erro as e:

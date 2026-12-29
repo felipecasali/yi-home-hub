@@ -7,12 +7,14 @@ AQUI=$PWD
 if [ "$(id -u)" = 0 ]; then
   echo "Rode sem sudo: ./instalar.sh (ele pede a senha quando precisar)."; exit 1
 fi
-if [ ! -f cameras.toml ]; then
-  cp cameras.exemplo.toml cameras.toml
-  chmod 600 cameras.toml
-  echo "Criei o cameras.toml. Preencha com suas cameras e rode ./instalar.sh de novo."
-  exit 0
+if [ "$(uname -m)" != x86_64 ]; then
+  echo "O hub precisa de um Linux de 64 bits. Este e $(uname -m)."; exit 1
 fi
+if ! python3 -c 'import tomllib' 2>/dev/null; then
+  echo "O hub precisa do Linux Mint 22 ou Ubuntu 24.04 (Python 3.11 ou mais novo)."; exit 1
+fi
+chmod +x instalar.sh hub.py tela.sh
+./hub.py iniciar
 chmod 600 cameras.toml
 ./hub.py configurar
 
@@ -46,3 +48,4 @@ sudo docker compose up -d --force-recreate
 echo
 echo "Pronto. Espere um minuto e rode: ./hub.py verificar"
 echo "Tela: $(./hub.py url)"
+echo "Usuario e senha para abrir pelo celular: veja [hub] no arquivo cameras.toml"

@@ -37,6 +37,20 @@ class Testes(unittest.TestCase):
         self.assertEqual(list(caminhos), ["entrada"])
         self.assertTrue(caminhos["entrada"]["source"].endswith("ch0_0.h264"))
 
+    def test_exemplo_vira_demo_com_senha_propria(self):
+        raiz, hub.RAIZ = hub.RAIZ, self.dir
+        self.addCleanup(setattr, hub, "RAIZ", raiz)
+        exemplo = (raiz / "cameras.exemplo.toml").read_text(encoding="utf-8")
+        (self.dir / "cameras.exemplo.toml").write_text(exemplo, encoding="utf-8")
+        hub.iniciar()
+        antes = (self.dir / "cameras.toml").read_text(encoding="utf-8")
+        hub.iniciar()  # nao pode sobrescrever o que o usuario editou
+        self.assertEqual(antes, (self.dir / "cameras.toml").read_text(encoding="utf-8"))
+        h, cams = hub.carregar()
+        self.assertEqual(hub.config_go2rtc(h, cams)["streams"], {"demo": hub.DEMO})
+        self.assertEqual(hub.config_mediamtx(h, cams)["paths"]["demo"]["source"],
+                         "rtsp://127.0.0.1:8554/demo")
+
     def test_recusa_configuracao_invalida(self):
         for texto in (CAM, '[hub]\nsenha="troque-esta-senha"\n' + CAM, BASE, BASE + CAM + CAM,
                       BASE + CAM.replace("entrada", "../x"), BASE + CAM + 'gravar="4k"\n',

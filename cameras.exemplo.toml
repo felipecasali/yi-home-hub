@@ -1,4 +1,5 @@
-# Copie para cameras.toml e preencha. O cameras.toml nunca vai para o Git.
+# O instalador copia este arquivo para cameras.toml, que nunca vai para o Git.
+# Depois de mudar o cameras.toml, rode ./instalar.sh de novo.
 
 [hub]
 usuario = "hub"
@@ -7,10 +8,15 @@ dias_gravacao = 7               # apaga gravacoes mais antigas que isso
 espaco_livre_gb = 20            # apaga as mais antigas se o disco ficar abaixo disso
 pasta_gravacoes = "gravacoes"   # pode ser um disco USB, ex: "/mnt/disco/gravacoes"
 
-# Repita um bloco [[camera]] para cada camera.
+# Camera de demonstracao: valida o hub sem camera real. Apague este bloco depois.
 [[camera]]
-nome = "entrada"                # so letras minusculas, numeros, _ e -
-ip = "192.168.1.31"
-usuario = "camera"              # os que voce criou na pagina do yi-hack
-senha = "senha-da-camera"
-gravar = "alta"                 # alta, baixa ou nao
+nome = "demo"
+demo = true
+
+# Para cada camera real, copie o bloco abaixo e tire os "# " do comeco.
+# [[camera]]
+# nome = "entrada"              # so letras minusculas, numeros, _ e -
+# ip = "192.168.1.31"
+# usuario = "camera"            # os que voce criou na pagina do yi-hack
+# senha = "senha-da-camera"
+# gravar = "alta"               # alta, baixa ou nao

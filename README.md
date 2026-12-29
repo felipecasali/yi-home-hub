@@ -8,11 +8,10 @@ As câmeras precisam do [yi-hack](https://github.com/roleoroleo/yi-hack-Allwinne
 
 Precisa de Linux Mint 22 ou Ubuntu 24.04, 64 bits.
 
-1. Na pasta do projeto, rode `./instalar.sh`. Na primeira vez ele só cria o `cameras.toml`.
-2. Abra o `cameras.toml` e preencha a senha do hub e o IP, usuário e senha de cada câmera.
-3. Rode `./instalar.sh` de novo.
-4. Espere um minuto e rode `./hub.py verificar`.
-5. Reinicie. As câmeras abrem em tela cheia quando você entrar no sistema (Alt+F4 fecha).
+1. Na pasta do projeto, rode `bash instalar.sh`. Ele cria o `cameras.toml` com uma câmera de demonstração e uma senha sorteada.
+2. Espere um minuto e rode `./hub.py verificar`.
+3. Reinicie. A imagem abre em tela cheia quando você entrar no sistema (Alt+F4 fecha).
+4. Para usar câmeras reais, inclua-as no `cameras.toml`, apague a `demo` e rode `./instalar.sh` de novo.
 
 O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 
