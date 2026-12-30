@@ -5,7 +5,7 @@ set -euo pipefail
 RAIZ=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 export COMPOSE_PROJECT_NAME=yi-hub-teste
-cp -r "$RAIZ"/hub.py "$RAIZ"/alertas.py "$RAIZ"/docker-compose.yml "$RAIZ"/pagina "$T"
+cp -r "$RAIZ"/hub.py "$RAIZ"/alertas.py "$RAIZ"/nomes.py "$RAIZ"/docker-compose.yml "$RAIZ"/pagina "$T"
 chmod 755 "$T"
 fim() {
   cd "$T"
@@ -108,6 +108,21 @@ done
 if curl -s --noproxy "$IP" -m 3 "http://$IP:9996/" >/dev/null; then echo "FALHA: 9996 aberta na rede"; exit 1; fi
 echo "Historico: OK"
 if curl -s --noproxy "$IP" -m 3 "http://$IP:1985/" >/dev/null; then echo "FALHA: 1985 aberta na rede"; exit 1; fi
+
+# Nome trocado a mao no cameras.toml, com os mesmos passos do instalar.sh: o historico vai junto.
+if python3 hub.py renomeadas; then echo "FALHA: renomeada sem motivo"; exit 1; fi
+ANTES=$(cd gravacoes/entrada; ls | head -1); SOMA=$(find gravacoes -name '*.mp4' | wc -l)
+sed -i 's/nome = "entrada"/nome = "quintal"/' cameras.toml
+python3 hub.py configurar </dev/null
+python3 hub.py renomeadas
+docker compose stop 2>/dev/null; python3 hub.py levar
+docker compose up -d --force-recreate 2>&1 | grep -i error || true
+sleep 12
+[ ! -e gravacoes/entrada ] && [ -s "gravacoes/quintal/$ANTES" ] && [ "$(find gravacoes -name '*.mp4' | wc -l)" -ge "$SOMA" ]
+curl -s --noproxy "$IP" -b "$COOKIE" -o renomeada.mp4 "$H/video?path=quintal&start=$DE&duration=5&format=mp4"
+[ "$(ffprobe -v error -select_streams v -show_entries stream=codec_name -of csv=p=0 renomeada.mp4)" = h264 ] || { echo "FALHA: video antigo com o nome novo"; exit 1; }
+python3 hub.py verificar
+echo "Nome novo: OK"
 
 # Uma camera que cai precisa ser denunciada.
 jobs -p | xargs -r kill 2>/dev/null; docker stop -t 1 yi-cam-teste >/dev/null; sleep 5

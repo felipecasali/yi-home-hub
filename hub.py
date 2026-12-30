@@ -7,6 +7,7 @@ Uso: ./hub.py iniciar | configurar | verificar | limpar | url
      ./hub.py vigia      liga o aviso de fora da casa, para quando o hub sumir
      ./hub.py tapo       testa e inclui uma camera Tapo com fio
      ./hub.py kasa       inclui uma camera Kasa EC71
+     ./hub.py renomear <nome atual> <nome novo>   muda o nome da camera e leva o historico junto
      ./hub.py mqtt       mostra o que preencher na pagina MQTT de cada camera
 """
 import base64
@@ -28,6 +29,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import alertas
+import nomes
 
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984          # a que o navegador abre (nginx, com senha)
@@ -533,6 +535,37 @@ def mostrar_mqtt(cameras):
     print("Nomes: " + (", ".join(reais) or "nenhuma camera Yi no cameras.toml ainda"))
 
 
+def perguntar_nome(antigo, novo):
+    print(f"\nA camera {antigo} agora se chama {novo}: o endereco e o mesmo.")
+    if not sys.stdin.isatty():
+        return True
+    return not input("Levar as gravacoes e os movimentos dela para o nome novo? (S/n) ").strip().lower().startswith("n")
+
+
+def renomear(antigo, novo):
+    """Muda o nome no cameras.toml. O historico vai junto no proximo instalar.sh, com o hub parado."""
+    if not re.fullmatch(r"[a-z0-9_-]+", novo) or novo == antigo:
+        raise Erro("O nome novo so pode ter letras minusculas, numeros, _ e -.")
+    _, cameras = carregar()
+    atuais = {c["nome"]: c for c in cameras}
+    if antigo in atuais:
+        if novo in atuais:
+            raise Erro(f"Ja existe uma camera chamada {novo}.")
+        arquivo = RAIZ / "cameras.toml"
+        texto = nomes.renomear_no_toml(arquivo.read_text(encoding="utf-8"), antigo, novo)
+        if texto is None:
+            raise Erro(f"Nao achei a linha do nome de {antigo}. Mude no cameras.toml e rode ./instalar.sh")
+        escrever_privado(arquivo, texto)
+    elif novo not in atuais:  # Se so o novo existe, o nome ja foi trocado a mao.
+        raise Erro(f"Nao ha camera chamada {antigo} nem {novo} no cameras.toml.")
+    elif not re.fullmatch(r"[a-z0-9_-]+", antigo):
+        raise Erro(f"Nome de camera invalido: {antigo}")
+    nomes.pedir(RAIZ, antigo, novo)
+    print(f"{antigo} passa a ser {novo}. Rode ./instalar.sh para valer e levar o historico.")
+    if atuais.get(antigo, atuais.get(novo))["movimento"] == "camera":
+        print("Nela, troque tambem o Client ID e o Topics Prefix: veja ./hub.py mqtt")
+
+
 def configurar(hub, cameras):
     saida = RAIZ / "gerado"
     saida.mkdir(exist_ok=True)
@@ -561,6 +594,7 @@ def configurar(hub, cameras):
     (RAIZ / ".env").write_text(
         f"HUB_UID={os.getuid()}\nHUB_GID={os.getgid()}\nHUB_GRAVACOES={pasta}\n"
         f"COMPOSE_PROFILES={','.join(perfis)}\n")
+    nomes.conferir(RAIZ, cameras, perguntar_nome)
     print(f"Configuracao gerada para {len(cameras)} camera(s).")
 
 
@@ -677,8 +711,15 @@ def medir(hub, cameras):
 
 
 def main(args):
+    if len(args) == 3 and args[0] == "renomear":
+        try:
+            renomear(*args[1:])
+            return 0
+        except Erro as e:
+            print(f"ERRO: {e}", file=sys.stderr)
+            return 1
     if len(args) != 1 or args[0] not in ("iniciar", "configurar", "verificar", "limpar", "url", "medir",
-                                         "telegram", "mqtt", "vigia", "kasa", "tapo"):
+                                         "telegram", "mqtt", "vigia", "kasa", "tapo", "renomeadas", "levar"):
         print(__doc__)
         return 2
     if args[0] == "iniciar":
@@ -700,6 +741,11 @@ def main(args):
         hub, cameras = carregar()
         if args[0] == "mqtt":
             mostrar_mqtt(cameras)
+            return 0
+        if args[0] == "renomeadas":  # para o instalar.sh: ha historico a levar?
+            return 0 if nomes.ler(RAIZ)["pendentes"] else 1
+        if args[0] == "levar":  # so com o hub parado
+            nomes.levar_pendentes(RAIZ, pasta_gravacoes(hub))
             return 0
         if args[0] == "configurar":
             configurar(hub, cameras)

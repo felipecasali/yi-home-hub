@@ -54,6 +54,7 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Ver as gravações | Botão **Gravações** na tela, ou `/historico.html` no mesmo endereço: escolha a câmera e o dia, arraste a linha do tempo ou toque num movimento da lista. Laranja é movimento, com uma foto de cada um (só com os alertas do Telegram ligados) |
 | Copiar gravações | **Baixar 5 min** na mesma página, ou a pasta `gravacoes/<camera>/`, com um arquivo a cada 10 minutos |
 | Mudar ou incluir câmera | Edite o `cameras.toml` e rode `./instalar.sh` |
+| Mudar o nome de uma câmera | `./hub.py renomear sala quarto` e `./instalar.sh`: as gravações, os movimentos e as fotos vão junto. Se você mudar o nome direto no `cameras.toml`, o instalador percebe pelo endereço da câmera e pergunta antes de levar |
 | Saber se está tudo funcionando | `./hub.py verificar` |
 | Descobrir por que o computador travou | `tail -n 30 estado/medidas/$(date +%F).txt`: carga, memória, temperatura, rede, disco e programas que mais usam o processador, a cada minuto, por 14 dias |
 

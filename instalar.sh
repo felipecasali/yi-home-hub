@@ -63,6 +63,12 @@ if grep -q '^COMPOSE_PROFILES=.*kasa' .env; then
   ./ec71/montar.sh
 fi
 
+if ./hub.py renomeadas; then
+  echo "== Levando o historico para o nome novo (o hub para por alguns segundos)"
+  sudo docker compose stop
+  ./hub.py levar || echo "AVISO: nao consegui levar tudo. Nada foi apagado; rode ./instalar.sh de novo."
+fi
+
 echo "== Ligando o hub"
 sudo docker compose up -d --force-recreate --remove-orphans
 echo

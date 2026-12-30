@@ -6,7 +6,7 @@ set -euo pipefail
 RAIZ=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 export COMPOSE_PROJECT_NAME=yi-hub-teste
-cp -r "$RAIZ"/{hub.py,alertas.py,docker-compose.yml,pagina} "$T"
+cp -r "$RAIZ"/{hub.py,alertas.py,nomes.py,docker-compose.yml,pagina} "$T"
 chmod 755 "$T"
 fim() {
   cd "$T"
