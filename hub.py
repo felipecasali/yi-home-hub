@@ -31,6 +31,7 @@ import alertas
 
 RAIZ = Path(__file__).resolve().parent
 PORTA = 1984          # a que o navegador abre (nginx, com senha)
+PORTA_VIDEO_EC71 = 8556  # RTSP do go2rtc que so cuida das EC71
 PORTA_KASA = 19444    # a primeira EC71; as outras usam as seguintes
 PORTA_HISTORICO = 9996  # interna, do MediaMTX
 PORTA_GO2RTC = 1985   # interna, so neste computador
@@ -155,7 +156,7 @@ def fonte_ao_vivo(c, cameras):
         return DEMO
     for k in cameras_kasa(cameras):
         if k["nome"] == c["nome"]:
-            return f"kasa://127.0.0.1:{k['porta']}/https/stream/mixed"
+            return f"rtsp://127.0.0.1:{PORTA_VIDEO_EC71}/{c['nome']}#backchannel=0"
     # So o go2rtc le este fluxo; quem assiste e o detector de movimento recebem dele.
     return url_rtsp(c, "alta" if c["conexao_unica"] and c["gravar"] == "alta" else "baixa")
 
@@ -166,6 +167,18 @@ def config_go2rtc(hub, cameras):
         "api": {"listen": f"127.0.0.1:{PORTA_GO2RTC}", "static_dir": "/pagina"},
         "rtsp": {"listen": "127.0.0.1:8554"},
         "streams": {c["nome"]: fonte_ao_vivo(c, cameras) for c in cameras},
+    }
+
+
+def config_go2rtc_ec71(kasas):
+    """O go2rtc 1.11 cai se a EC71 fica muda quando ninguem mais assiste (kasa.Producer.Stop).
+
+    Num go2rtc separado, essa queda nao derruba o video das outras cameras.
+    """
+    return {
+        "api": {"listen": ""}, "webrtc": {"listen": ""},
+        "rtsp": {"listen": f"127.0.0.1:{PORTA_VIDEO_EC71}"},
+        "streams": {k["nome"]: f"kasa://127.0.0.1:{k['porta']}/https/stream/mixed" for k in kasas},
     }
 
 
@@ -190,6 +203,10 @@ http {{
         "~^127\\.0\\.0\\.1\\|" off;
         "~\\|{sessao}$" off;
     }}
+    # Quem chega sem login nenhum recebe a tela de entrada; quem manda a senha (curl, alertas)
+    # passa pela conferencia normal.
+    map "$pedir_senha|$http_authorization" $sem_login {{ default 0; "Hub de cameras|" 1; }}
+    limit_req_zone $binary_remote_addr zone=entrar:1m rate=20r/m;
     map $http_upgrade $conexao {{ default upgrade; "" close; }}
     server {{
         listen {PORTA};
@@ -197,10 +214,26 @@ http {{
         auth_basic_user_file /etc/nginx/senha_hub;
         # So sai em resposta autorizada (2xx e 3xx), nunca junto do 401.
         add_header Set-Cookie "yi_hub={sessao}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax";
+        # Sem login, mostra a tela de entrada do hub em vez da janela do navegador, que nem
+        # todo app instalado abre.
+        error_page 401 /entrar.html;
+        location = /entrar.html {{
+            internal;
+            auth_basic off;
+            add_header Cache-Control "no-store" always;
+            proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
+        }}
+        location = /entrar {{
+            auth_basic "Hub de cameras";
+            error_page 401 =403 /entrar.html;  # com 401 o navegador abriria a janela dele
+            limit_req zone=entrar burst=5 nodelay;
+            proxy_pass http://127.0.0.1:{PORTA_GO2RTC}/manifest.json;
+        }}
         # Historico: arquivos gravados, movimentos do dia e trecho a partir de um horario.
-        location /historico/arquivos/ {{ alias /gravacoes/; autoindex on; autoindex_format json; }}
-        location /historico/eventos/ {{ alias /eventos/; }}
+        location /historico/arquivos/ {{ if ($sem_login) {{ return 401; }} alias /gravacoes/; autoindex on; autoindex_format json; }}
+        location /historico/eventos/ {{ if ($sem_login) {{ return 401; }} alias /eventos/; }}
         location = /historico/video {{
+            if ($sem_login) {{ return 401; }}
             proxy_pass http://127.0.0.1:{PORTA_HISTORICO}/get$is_args$args;
             proxy_buffering off;
         }}
@@ -212,6 +245,7 @@ http {{
             proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
         }}
         location / {{
+            if ($sem_login) {{ return 401; }}
             proxy_pass http://127.0.0.1:{PORTA_GO2RTC};
             proxy_http_version 1.1;
             proxy_set_header Host $http_host;
@@ -520,6 +554,7 @@ def configurar(hub, cameras):
         raise Erro("Falta a conta da TP-Link para a camera Kasa. Rode ./hub.py kasa")
     if kasas:
         escrever_privado(saida / "kasa.json", json.dumps({**conta, "cameras": kasas}) + "\n")
+        escrever_privado(saida / "go2rtc-ec71.yaml", json.dumps(config_go2rtc_ec71(kasas), indent=2) + "\n")
     if seg.get("token"):
         configurar_alertas(hub, cameras, seg, saida)
     perfis = ["alertas"] * bool(seg.get("token")) + ["kasa"] * bool(kasas)

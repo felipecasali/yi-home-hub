@@ -168,6 +168,7 @@ async function iniciar() {
   if (!nomes.length) {
     try {
       const r = await fetch('api/streams');
+      if (r.status === 401) { location.reload(); return; }  // o login venceu
       if (!r.ok) throw new Error(r.status);
       nomes = Object.keys(await r.json());
     } catch {
@@ -183,9 +184,17 @@ async function iniciar() {
 addEventListener('resize', organizar);
 // Aberto como app nao ha botao de recarregar: ao voltar depois de um tempo, busca a versao nova.
 let escondida = 0;
+// So recarrega quando o hub responder: o Wi-Fi ou o Tailscale podem estar acordando, e uma
+// recarga que falha deixaria o app preso numa pagina de erro.
+async function recarregar(tentativas) {
+  try {
+    await fetch('manifest.json', {cache: 'no-store', signal: AbortSignal.timeout?.(4000)});
+    location.reload();
+  } catch { if (tentativas) setTimeout(recarregar, 3000, tentativas - 1); }
+}
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) escondida = Date.now();
-  else if (escondida && Date.now() - escondida > 600000) location.reload();
+  else if (escondida && Date.now() - escondida > 600000) recarregar(20);
 });
 addEventListener('keydown', e => {
   if (e.key === 'Escape') grade.querySelector('.foco')?.click();

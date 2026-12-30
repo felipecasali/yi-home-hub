@@ -44,6 +44,13 @@ class Testes(unittest.TestCase):
             for p in hub.config_mediamtx(h, cams)["paths"].values():
                 self.assertEqual(p["source"], "rtsp://127.0.0.1:8554/entrada")
 
+    def test_ec71_fica_num_go2rtc_separado(self):
+        h, cams = self.carregar(BASE + CAM + CAM.replace("entrada", "sala") + 'modelo="kasa"\n')
+        self.assertNotIn("kasa://", str(hub.config_go2rtc(h, cams)))
+        separado = hub.config_go2rtc_ec71(hub.cameras_kasa(cams))["streams"]
+        self.assertEqual(list(separado), ["sala"])
+        self.assertTrue(separado["sala"].startswith("kasa://127.0.0.1:19444/"))
+
     def test_modelos_com_rtsp_proprio(self):
         _, (tapo, outra) = self.carregar(
             BASE + CAM + 'modelo="tapo"\n' + CAM.replace("entrada", "b")

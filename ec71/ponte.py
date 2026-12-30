@@ -13,9 +13,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path[:0] = ["/ponte", "/ponte/.vendor/python-kasa"]
-SILENCIO = 20       # segundos sem dados para desistir da conexao
+SILENCIO = 10       # segundos sem dados para desistir da conexao; o go2rtc desiste em 5
 ESPERA_CHAVE = 60   # intervalo minimo entre pedidos de chave; dobra a cada falha
 ESPERA_MAXIMA = 300
+
+
+class CameraMuda(Exception):
+    """A camera aceitou a conexao e nao mandou nada; nao e problema de chave."""
 
 
 def log(texto):
@@ -27,6 +31,7 @@ def uma_camera(porta):
     import kasa_proxy
 
     trava, ultimo, espera = threading.Lock(), [0.0], [ESPERA_CHAVE]
+    atual = [None]  # so uma conexao por vez: sobras de tentativas antigas ocupariam a camera
 
     def renovar():
         if time.time() - ultimo[0] < espera[0]:
@@ -42,7 +47,9 @@ def uma_camera(porta):
     def abrir(caminho):
         """Conecta na camera; devolve (camera, estado, cabecalhos, vigia)."""
         with trava:
-            camera = kasa_proxy.CameraConnection()
+            if atual[0]:
+                desistir(atual[0])
+            camera = atual[0] = kasa_proxy.CameraConnection()
         vigia = Vigia(camera)
         try:
             camera.request(caminho, kasa_proxy.camera_authorization())
@@ -50,7 +57,13 @@ def uma_camera(porta):
         except Exception:
             vigia.parar()
             camera.close()
+            if getattr(camera, "desistiu", False):
+                raise CameraMuda("a camera nao respondeu") from None
             raise
+
+    def desistir(camera):
+        camera.desistiu = True
+        camera.process.kill()
 
     class Vigia(threading.Thread):
         """Derruba a conexao que ficou muda; sem isso ela prenderia o video para sempre."""
@@ -64,7 +77,7 @@ def uma_camera(porta):
             while not self.fim.wait(2):
                 if time.time() - self.ultimo > SILENCIO:
                     log("A camera parou de mandar video")
-                    self.camera.process.kill()
+                    desistir(self.camera)
                     return
 
         def parar(self):

@@ -103,7 +103,11 @@ function lerArquivos(lista) {
 
 async function carregarDia() {
   const cam = $('camera').value, minha = inicio;
-  const pega = u => fetch(u, {cache: 'no-store'});
+  const pega = async u => {
+    const r = await fetch(u, {cache: 'no-store'});
+    if (r.status === 401) location.reload();  // o login venceu: mostra a tela de entrada
+    return r;
+  };
   const [arq, ev] = await Promise.all([
     pega(`historico/arquivos/${encodeURIComponent(cam)}/`).then(r => r.ok ? r.json() : []),
     pega(`historico/eventos/${textoDia(new Date(inicio))}.txt`).then(r => r.ok ? r.text() : ''),

@@ -69,7 +69,19 @@ services:
       - ${HUB_GRAVACOES}:/gravacoes:ro
       - /etc/localtime:/etc/localtime:ro
 
-  # So liga se houver uma camera com modelo = "kasa".
+  # Os dois abaixo so ligam se houver uma camera com modelo = "kasa".
+  # Le a EC71 num go2rtc a parte: ele cai se ela fica muda, e assim nao leva as outras junto.
+  video-ec71:
+    image: alexxit/go2rtc:1.11.0
+    mem_limit: 256m
+    cpu_shares: 1024
+    profiles: [kasa]
+    network_mode: host
+    restart: unless-stopped
+    user: "${HUB_UID}:${HUB_GID}"
+    volumes:
+      - ./gerado/go2rtc-ec71.yaml:/config/go2rtc.yaml:ro
+
   ec71:
     image: yi-hub-ec71
     mem_limit: 384m

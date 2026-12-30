@@ -77,6 +77,14 @@ curl -s --noproxy "$IP" -D - "http://$IP:1984/" | { ! grep -i set-cookie; }
 [ "$(ws -b "$COOKIE")" = 101 ] && [ "$(ws)" = 401 ] && [ "$(ws -b "${COOKIE}x")" = 401 ]
 echo "Login unico: OK"
 
+# Tela de entrada do hub no lugar da janela do navegador.
+R=$(curl -s --noproxy "$IP" -i "http://$IP:1984/")
+grep -q 'id="senha"' <<<"$R" && ! grep -qiE 'www-authenticate|set-cookie' <<<"$R" || { echo "FALHA: tela de entrada"; exit 1; }
+R=$(curl -s --noproxy "$IP" -o /dev/null -D - -u 'hub:errada' "http://$IP:1984/entrar")
+grep -q ' 403' <<<"$R" && ! grep -qi 'set-cookie' <<<"$R" || { echo "FALHA: senha errada"; exit 1; }
+curl -s --noproxy "$IP" -o /dev/null -D - -u 'hub:teste-á#1' "http://$IP:1984/entrar" | grep -qi "$COOKIE"
+echo "Tela de entrada: OK"
+
 # Icone e nome do app saem sem senha, mas nunca com o cookie de login.
 for u in manifest.json apple-touch-icon.png icone-192.png icone-512.png; do
   R=$(curl -s --noproxy "$IP" -o /dev/null -D - "http://$IP:1984/$u")

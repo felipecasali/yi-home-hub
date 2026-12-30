@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Câmeras">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" href="/icone-192.png">
+<title>Câmeras</title>
+<style>
+  body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: #0c0d0f;
+         color: #eee; font: 16px system-ui, sans-serif; }
+  form { width: min(320px, 86vw); display: grid; gap: 12px; }
+  img { width: 72px; height: 72px; border-radius: 16px; justify-self: center; }
+  h1 { font-size: 1.3em; margin: 0 0 6px; text-align: center; }
+  label { display: grid; gap: 4px; }
+  input, button { min-height: 46px; padding: 0 12px; border: 1px solid #444a52; border-radius: 8px; background: #1c1f24;
+                  color: #eee; font: inherit; }
+  button { background: #2f6db5; border-color: #2f6db5; cursor: pointer; }
+  button:disabled { opacity: .5; }
+  :focus-visible { outline: 3px solid #6cb2ff; outline-offset: 1px; }
+  p { margin: 0; min-height: 1.4em; text-align: center; color: #ffb4a8; }
+</style>
+</head>
+<body>
+<form id="form">
+  <img src="/icone-192.png" alt="">
+  <h1>Câmeras</h1>
+  <label>Usuário <input id="usuario" name="username" autocomplete="username" autocapitalize="none" autocorrect="off"
+    spellcheck="false" required></label>
+  <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required></label>
+  <button>Entrar</button>
+  <p id="aviso" role="alert"></p>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const botao = document.querySelector('button');
+  botao.disabled = true;
+  $('aviso').textContent = '';
+  try {
+    // btoa so aceita Latin-1: a senha vai em UTF-8, como o hub a guarda.
+    const bytes = new TextEncoder().encode(`${$('usuario').value.trim()}:${$('senha').value}`);
+    const r = await fetch('/entrar', {cache: 'no-store', credentials: 'same-origin',
+      headers: {Authorization: 'Basic ' + btoa(String.fromCharCode(...bytes))}});
+    if (r.ok) { location.reload(); return; }
+    $('aviso').textContent = r.status === 403 ? 'Usuário ou senha incorretos.'
+      : r.status === 503 ? 'Muitas tentativas. Espere um minuto.' : `O hub respondeu com o erro ${r.status}.`;
+  } catch { $('aviso').textContent = 'Sem conexão com o hub.'; }
+  botao.disabled = false;
+};
+</script>
+</body>
+</html>
