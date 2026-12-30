@@ -27,8 +27,11 @@
   .aviso { position: absolute; inset: 0; display: grid; place-content: center; background: rgb(60 0 0 / .8);
            font-weight: 600; }
   .aviso { background-size: contain; background-position: center; background-repeat: no-repeat; padding: 12px; }
-  .aviso.foto { background-color: #000; place-content: end center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
-  .camera:not(.parada) .aviso { display: none; }
+  .aviso.foto { background-color: #000; place-content: end center; padding-bottom: 44px; text-align: center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+  .camera:not(.parada):not(.abrindo) .aviso { display: none; }
+  .abrindo:not(.parada) .aviso:not(.foto) { background: none; }
+  .tempos { position: absolute; left: 8px; top: 8px; padding: 6px 8px; background: rgb(0 0 0 / .75);
+            font-size: 12px; text-align: left; white-space: pre; }
   .ampliada .camera:not(.foco) { display: none; }
   #historico { position: fixed; top: calc(10px + env(safe-area-inset-top));
                right: calc(10px + env(safe-area-inset-right)); z-index: 2; padding: 10px 14px; border-radius: 6px;
@@ -46,7 +49,62 @@ import {VideoRTC} from './video-rtc.js';
 const PROPORCAO = 16 / 9, VAO = 4, SEM_IMAGEM_MS = 15000;
 const grade = document.getElementById('grade');
 
+// O modo por TCP (MSE ou HLS) comeca junto com o WebRTC. Alguns aparelhos, como o iPhone do dono,
+// conectam o WebRTC, mostram um quadro e param: lembra disso por uma semana e vai direto ao TCP.
+const TCP = 'mse,hls,mjpeg', TODOS = 'webrtc,mse,hls,mjpeg', LEMBRAR_MS = 7 * 86400e3;
+const guardar = v => { try { v ? localStorage.setItem('webrtc_falhou', v) : localStorage.removeItem('webrtc_falhou'); } catch {} };
+const webrtcFalhou = () => { try { return Date.now() - localStorage.getItem('webrtc_falhou') < LEMBRAR_MS; } catch { return false; } };
+
 customElements.define('camera-ao-vivo', class extends VideoRTC {
+  constructor() {
+    super();
+    this.mode = webrtcFalhou() ? TCP : TODOS;
+    this.marcos = [];
+  }
+
+  // Tempos da abertura, mostrados com ?tempos=1 para entender um aparelho lento.
+  marcar(texto) { this.marcos.push(((performance.now() - this.inicio) / 1000).toFixed(1) + ' s ' + texto); }
+
+  onconnect() {
+    const comecou = super.onconnect();
+    if (comecou) { this.inicio ??= performance.now(); this.marcar('conectando: ' + this.mode.split(',')[0]); }
+    return comecou;
+  }
+
+  onopen() {
+    this.marcar('hub respondeu');
+    const modos = super.onopen(), ondata = this.onmessage.mse;
+    if (ondata) this.onmessage.mse = msg => { if (msg.type === 'mse') this.marcar('formato TCP'); ondata(msg); };
+    return modos;
+  }
+
+  // O WebRTC so assume a tela depois de provar que continua recebendo quadros. Ate la, vale o TCP.
+  async onpcvideo(video2) {
+    const pc = this.pc;
+    this.marcar('WebRTC conectado');
+    const lidos = async () => {
+      let n = 0;
+      (await pc.getStats()).forEach(s => { if (s.type === 'inbound-rtp' && s.kind === 'video') n = s.framesDecoded ?? 0; });
+      return n;
+    };
+    try {
+      let antes = await lidos(), seguidas = 0;
+      for (let i = 0; i < 12 && seguidas < 4; i++) {
+        await new Promise(ok => setTimeout(ok, 500));
+        if (this.pc !== pc) { video2.srcObject = null; return; }
+        const agora = await lidos();
+        seguidas = agora - antes >= 2 ? seguidas + 1 : 0;
+        antes = agora;
+      }
+      if (this.pc !== pc) { video2.srcObject = null; return; }
+      if (seguidas >= 4) { this.marcar('WebRTC assumiu'); super.onpcvideo(video2); return; }
+    } catch (e) { console.warn(e); }
+    this.marcar('WebRTC travou, fica o TCP');
+    if (!document.hidden) this.suspeita = Date.now();
+    video2.srcObject = null;
+    if (this.pc === pc) { this.pc = null; this.pcState = WebSocket.CLOSED; pc.close(); }
+  }
+
   oninit() {
     super.oninit();
     this.video.controls = false;
@@ -56,7 +114,9 @@ customElements.define('camera-ao-vivo', class extends VideoRTC {
   // No Wi-Fi ruim o WebRTC congela no ultimo quadro sem acusar erro. Religa, e na primeira
   // vez troca para o modo por TCP (MSE ou HLS), que atrasa um pouco mas nao perde pedacos.
   religar() {
-    this.mode = this.mode.includes('webrtc') ? 'mse,hls,mjpeg' : 'webrtc,mse,hls,mjpeg';
+    if (this.pcState === WebSocket.OPEN) this.suspeita = Date.now();  // o WebRTC estava na tela e congelou
+    this.mode = this.mode.includes('webrtc') ? TCP : TODOS;
+    this.marcar('sem quadros, religando');
     clearTimeout(this.reconnectTID);
     this.reconnectTID = 0;
     this.ondisconnect();
@@ -85,7 +145,7 @@ function organizar() {
 
 function criar(nome) {
   const caixa = document.createElement('button');
-  caixa.className = 'camera';
+  caixa.className = 'camera abrindo';
   caixa.setAttribute('aria-label', `Ampliar ou reduzir ${nome}`);
   const video = document.createElement('camera-ao-vivo');
   video.src = new URL('api/ws?src=' + encodeURIComponent(nome), location.href);
@@ -94,8 +154,10 @@ function criar(nome) {
   rotulo.textContent = nome;
   const aviso = document.createElement('span');
   aviso.className = 'aviso';
-  aviso.textContent = 'Sem imagem';
+  aviso.textContent = 'Abrindo o vídeo...';
   caixa.append(video, aviso, rotulo);
+  const tempos = new URLSearchParams(location.search).has('tempos') && document.createElement('span');
+  if (tempos) { tempos.className = 'tempos'; caixa.append(tempos); }
   caixa.onclick = () => {
     const ampliar = !grade.classList.contains('ampliada');
     grade.classList.toggle('ampliada', ampliar);
@@ -112,16 +174,18 @@ function criar(nome) {
   };
 
   // Pede uma foto ao hub, para saber se quem falhou foi a camera ou este aparelho.
-  async function explicar() {
+  async function explicar(abrindo = false) {
     let texto = 'Sem imagem: a câmera não está mandando vídeo ao hub', fundo = '';
     try {
       const r = await fetch('api/frame.jpeg?src=' + encodeURIComponent(nome), {cache: 'no-store'});
       const foto = r.ok ? await r.blob() : null;
       if (foto?.size) {
-        texto = `Este aparelho não tocou o vídeo. Foto das ${new Date().toLocaleTimeString('pt-BR')}`;
+        const hora = new Date().toLocaleTimeString('pt-BR');
+        texto = abrindo ? `Abrindo o vídeo... Foto das ${hora}` : `Este aparelho não tocou o vídeo. Foto das ${hora}`;
         fundo = `url(${URL.createObjectURL(foto)})`;
       }
     } catch { texto = 'Sem conexão com o hub'; }
+    if (abrindo && (!fundo || !caixa.classList.contains('abrindo'))) return;  // abriu enquanto a foto vinha
     if (aviso.dataset.foto) URL.revokeObjectURL(aviso.dataset.foto);
     aviso.dataset.foto = fundo.slice(4, -1);
     aviso.textContent = texto;
@@ -130,7 +194,7 @@ function criar(nome) {
   }
 
   // Um video parado parece uma cena calma: avisa quando nao chegam quadros novos.
-  let ultimo = 0, vistosAntes = 0, desde = Date.now(), vistos = 0, fonte = null, conferido = 0, tentativas = 0, religado = 0;
+  let ultimo = 0, vistosAntes = 0, desde = Date.now(), vistos = 0, fonte = null, conferido = 0, tentativas = 0, religado = 0, voltas = 0;
   const contar = v => v.requestVideoFrameCallback(() => { vistos++; contar(v); });
   setInterval(() => {
     const v = video.video;
@@ -143,7 +207,18 @@ function criar(nome) {
       if (!caixa.classList.contains('parada')) desde = Date.now();
       return;
     }
-    if (quadros > ultimo || vistos > vistosAntes) desde = Date.now();
+    const chegou = quadros > ultimo || vistos > vistosAntes;
+    if (chegou) desde = Date.now();
+    // So culpa o WebRTC se o TCP traz imagem logo depois; senao quem parou foi a camera.
+    if (chegou && video.suspeita && video.pcState !== WebSocket.OPEN) {
+      if (Date.now() - video.suspeita < 6000) guardar(Date.now());
+      video.suspeita = 0;
+    }
+    if (chegou && caixa.classList.contains('abrindo')) {
+      caixa.classList.remove('abrindo');
+      video.marcar('primeira imagem');
+    } else if (caixa.classList.contains('abrindo') && ++voltas === 2) explicar(true);
+    if (tempos) tempos.textContent = video.marcos.slice(-12).join('\n');
     ultimo = quadros;  // volta a zero quando religa, e isso nao conta como imagem nova
     vistosAntes = vistos;
     if (Date.now() - religado > 60000) tentativas = 0;
@@ -154,11 +229,11 @@ function criar(nome) {
       tentativas++; religado = Date.now();
       video.religar();
     }
-    const parada = Date.now() - desde > (bloqueado ? 3000 : SEM_IMAGEM_MS);
+    const parada = Date.now() - desde > (bloqueado ? 3000 : caixa.classList.contains('abrindo') ? 25000 : SEM_IMAGEM_MS);
     caixa.classList.toggle('parada', parada);
-    if (!parada) { conferido = 0; aviso.classList.remove('foto'); aviso.style.backgroundImage = ''; }
-    else if (bloqueado) aviso.textContent = 'Toque para ver';
-    else if (Date.now() - conferido > 30000) { conferido = Date.now(); explicar(); }
+    if (!parada && !caixa.classList.contains('abrindo')) { conferido = 0; aviso.classList.remove('foto'); aviso.style.backgroundImage = ''; }
+    else if (parada && bloqueado) aviso.textContent = 'Toque para ver';
+    else if (parada && Date.now() - conferido > 30000) { conferido = Date.now(); explicar(); }
   }, 1000);
   return caixa;
 }
