@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#111517">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -12,70 +12,132 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icone-192.png">
 <title>Gravações</title>
+<link rel="stylesheet" href="estilo.css">
 <style>
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #0c0d0f; color: #eee; font: 16px system-ui, sans-serif; }
-  main { max-width: 1200px; margin: auto;
-    padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right))
-      calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
-  .linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
-  button, select, input, a.botao { min-height: 44px; padding: 0 14px; border: 1px solid #444a52; border-radius: 6px;
-    background: #1c1f24; color: #eee; font: inherit; text-decoration: none; display: inline-flex; align-items: center;
-    color-scheme: dark; }
-  button:disabled { opacity: .4; }
-  button { cursor: pointer; }
-  :focus-visible { outline: 3px solid #6cb2ff; outline-offset: 1px; }
-  .fim { margin-left: auto; }
-  #tela { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: 62vh; width: 100%; }
+  .topo { display: flex; gap: 8px; padding: 8px 12px; align-items: center; }
+  .pilula { background: var(--peca); border-radius: 22px; height: 44px; display: flex; align-items: center; position: relative; }
+  .cam select { appearance: none; -webkit-appearance: none; background: none; border: 0; height: 44px; padding: 0 36px 0 16px;
+    font-weight: 600; border-radius: 22px; width: 100%; min-width: 88px; text-overflow: ellipsis; }
+  .cam option { background: var(--peca); }
+  .cam svg { position: absolute; right: 12px; width: 18px; pointer-events: none; }
+  .dia { flex: 1 0 auto; justify-content: space-between; }
+  .dia button { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 22px; }
+  .dia button:disabled { opacity: .25; }
+  .dia label { position: relative; flex: 1; text-align: center; white-space: nowrap; line-height: 44px; }
+  .dia label:focus-within { outline: 3px solid #8fd0ff; border-radius: 8px; }
+  .dia input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; font-size: 16px; }
+  .palco { display: contents; }
+  #tela { position: sticky; top: 0; z-index: 5; background: #000; aspect-ratio: 16 / 9; overflow: hidden; }
   video { width: 100%; height: 100%; object-fit: contain; display: block; }
   #aviso { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 16px;
     background: rgb(0 0 0 / .6); }
   #aviso:empty { display: none; }
-  #hora { font-size: 1.3em; font-variant-numeric: tabular-nums; min-width: 5.2em; }
-  canvas { display: block; width: 100%; height: 54px; touch-action: none; cursor: pointer; border-radius: 4px; }
-  .rotulo { color: #a9b0b8; font-size: .85em; margin: 10px 0 4px; }
-  #movimentos { display: flex; flex-wrap: wrap; gap: 6px; max-height: 190px; overflow: auto; }
-  #movimentos button { min-height: 40px; padding: 0 10px; border-color: #7a5a14; }
+  .linha { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 4px 16px; }
+  #hora { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1; }
+  .extras { display: flex; gap: 4px; }
+  .extras button { min-width: 44px; height: 44px; border-radius: 22px; display: grid; place-content: center; font-weight: 600; }
+  .extras button[aria-pressed=true], .extras button:active, .botoes button:active { background: var(--peca2); }
+  canvas { display: block; width: 100%; touch-action: pan-y; cursor: grab; }
+  #barraHora { height: 62px; }
+  #barraDia { height: 44px; cursor: pointer; }
+  .botoes { display: flex; justify-content: space-between; align-items: center; padding: 4px 16px 12px; max-width: 440px; margin: auto; }
+  .botoes button { width: 52px; height: 52px; border-radius: 50%; display: grid; place-content: center; position: relative; }
+  .botoes #tocar { width: 64px; height: 64px; background: var(--tinta); color: #111; }
+  #tocar svg { width: 28px; height: 28px; fill: currentColor; }
+  .botoes small { position: absolute; inset: 0; display: grid; place-content: center; font-size: 11px; font-weight: 700; padding-top: 3px; }
+  .botoes [data-pulo] svg { width: 34px; height: 34px; stroke-width: 1.5; }
+  #antes, #depois { color: var(--mov); }
+  #filtros { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px; scrollbar-width: none; }
+  #filtros button { flex: none; height: 44px; padding: 0 14px; border-radius: 22px; background: var(--peca); font-size: 15px; }
+  #filtros button[aria-pressed=true] { background: var(--tinta); color: #111; font-weight: 600; }
+  dialog { border: 0; color: inherit; background: var(--peca); width: 100%; max-width: 480px; margin: auto auto 0;
+    border-radius: 20px 20px 0 0; padding: 20px 16px calc(20px + var(--base)); }
+  dialog::backdrop { background: rgb(0 0 0 / .65); }
+  dialog p { margin: 6px 0 14px; }
+  dialog a, dialog button { display: grid; place-content: center; width: 100%; height: 50px; border-radius: 25px; font-weight: 600;
+    margin-top: 8px; text-decoration: none; }
+  dialog a { background: var(--peca2); }
+  #recado { position: fixed; z-index: 20; left: 50%; transform: translateX(-50%); bottom: calc(76px + var(--base));
+    background: var(--tinta); color: #111; padding: 10px 16px; border-radius: 22px; font-size: 15px; width: max-content; max-width: 90vw; }
+  @media (min-width: 900px) {
+    .duas { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 0 16px; align-items: start; }
+    .palco { display: block; }
+    #tela { position: relative; border-radius: 14px; max-height: calc(100dvh - 340px); width: 100%; }
+    .lista { max-height: calc(100dvh - 150px); overflow: auto; }
+  }
+  /* Celular deitado: o video ocupa a tela toda. */
+  @media (orientation: landscape) and (max-height: 520px) {
+    .abas, .topo, .lista, #barraDia { display: none; }
+    .tela { padding: 0; }
+    .duas { display: block; padding: 0; }
+    #tela { position: fixed; inset: 0; aspect-ratio: auto; max-height: none; border-radius: 0; }
+    .controles { position: fixed; inset: auto 0 0; z-index: 7; background: linear-gradient(#0000, #000c 45%);
+      padding: 20px var(--dir) var(--base) var(--esq); display: grid; grid-template-columns: 1fr auto; }
+    .linha { padding: 0 16px; gap: 16px; justify-content: start; }
+    .botoes { padding: 0 16px; gap: 6px; margin: 0; }
+    .botoes button, .botoes #tocar { width: 46px; height: 46px; }
+    #barraHora { grid-column: 1 / -1; order: 3; height: 50px; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <div class="linha">
-    <select id="camera" aria-label="Câmera"></select>
-    <button id="ontem" aria-label="Dia anterior">◀</button>
-    <input id="dia" type="date" aria-label="Dia">
-    <button id="amanha" aria-label="Dia seguinte">▶</button>
-    <a class="botao fim" href="./">Ao vivo</a>
+<main class="tela">
+  <div class="topo">
+    <div class="pilula cam"><select id="camera" aria-label="Câmera"></select><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+    <div class="pilula dia">
+      <button id="ontem" aria-label="Dia anterior"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <label><span id="nomeDia"></span><input id="dia" type="date" aria-label="Escolher o dia"></label>
+      <button id="amanha" aria-label="Dia seguinte"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
   </div>
-  <div id="tela"><video id="video" playsinline muted></video><div id="aviso" role="status"></div></div>
-  <div class="linha">
-    <button id="tocar">Tocar</button>
-    <button data-pulo="-60">−1 min</button><button data-pulo="-10">−10 s</button>
-    <button data-pulo="10">+10 s</button><button data-pulo="60">+1 min</button>
-    <button id="veloz" aria-label="Velocidade">1×</button>
-    <button id="som">Ligar som</button>
-    <strong id="hora"></strong>
-    <a class="botao fim" id="baixar">Baixar 5 min</a>
+  <div class="duas">
+    <div class="palco">
+      <div id="tela"><video id="video" playsinline muted></video><div id="aviso" role="status"></div></div>
+      <div class="controles">
+        <div class="linha">
+          <strong id="hora"></strong>
+          <div class="extras">
+            <button id="veloz" aria-label="Velocidade">1×</button>
+            <button id="som" aria-label="Som" aria-pressed="false"></button>
+            <button id="baixar" aria-label="Baixar um trecho"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></button>
+          </div>
+        </div>
+        <canvas id="barraHora" tabindex="0" role="slider" aria-label="Horário, ajuste fino"></canvas>
+        <canvas id="barraDia" tabindex="0" role="slider" aria-label="Horário no dia inteiro"></canvas>
+        <div class="botoes">
+          <button id="antes" aria-label="Movimento anterior"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6l-9 6 9 6zM5 5v14"/></svg></button>
+          <button data-pulo="-10" aria-label="Voltar 10 segundos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5A9 9 0 1 1 3 13M7.5 1.5V6H12"/></svg><small>10</small></button>
+          <button id="tocar"></button>
+          <button data-pulo="10" aria-label="Avançar 10 segundos"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 5.5A9 9 0 1 0 21 13M16.5 1.5V6H12"/></svg><small>10</small></button>
+          <button id="depois" aria-label="Próximo movimento"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6l9 6-9 6zM19 5v14"/></svg></button>
+        </div>
+      </div>
+    </div>
+    <section class="lista">
+      <div class="lista-topo"><h2>Movimentos</h2><span class="fraco" id="quantos"></span></div>
+      <div id="filtros" hidden></div>
+      <div id="movimentos"></div>
+    </section>
   </div>
-  <div class="rotulo">O dia inteiro. Azul: gravado. Amarelo: movimento.</div>
-  <canvas id="barraDia" tabindex="0" role="slider" aria-label="Horário no dia"></canvas>
-  <div class="rotulo">Uma hora em volta do ponto escolhido</div>
-  <canvas id="barraHora" tabindex="0" role="slider" aria-label="Horário, ajuste fino"></canvas>
-  <div class="rotulo" id="tituloMov"></div>
-  <div id="movimentos"></div>
 </main>
+<nav class="abas" aria-label="Telas">
+  <a href="./"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="M15 11l7-4v10l-7-4z"/></svg>Ao vivo</a>
+  <a id="irGravacoes" href="historico.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Gravações</a>
+</nav>
+<dialog id="folha" aria-labelledby="tituloFolha">
+  <h2 id="tituloFolha">Baixar vídeo</h2><p class="fraco" id="deQuando"></p>
+  <a data-min="1">1 minuto</a><a data-min="5">5 minutos</a><a data-min="15">15 minutos</a><button>Cancelar</button>
+</dialog>
+<div id="recado" role="status" hidden></div>
+<script src="comum.js"></script>
 <script>
-const $ = id => document.getElementById(id);
 const DIA = 86400e3, HORA = 3600e3, TRECHO = 60;  // segundos por pedido
-const TIPOS = {motion_start: 'Movimento', human: 'Pessoa', vehicle: 'Veículo', animal: 'Animal'};
-const dois = n => String(n).padStart(2, '0');
-const textoDia = d => `${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`;
-const textoHora = (t, seg = true) => { const d = new Date(t);
-  return `${dois(d.getHours())}:${dois(d.getMinutes())}` + (seg ? ':' + dois(d.getSeconds()) : ''); };
+const MARGEM = 16;  // a barra do dia nao encosta na borda, onde o iPhone usa o gesto de voltar
+const TOCAR = icone('<path d="M8 5l11 7-11 7z"/>'), PAUSA = icone('<path d="M8 6v12M16 6v12" stroke-width="4"/>');
 const inicioDoDia = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
 
 let inicio, fim;            // limites do dia mostrado, em ms
-let faixas = [], eventos = [], cursor = 0;
+let faixas = [], eventos = [], grupos = [], cursor = 0, filtro = '', listado = '';
 let atual = null, proximo = null, pedido = null, geracao = 0, tocando = true, veloz = 1;
 const video = $('video');
 
@@ -114,27 +176,59 @@ async function carregarDia() {
   ]);
   if (cam !== $('camera').value || minha !== inicio) return false;  // ja mudou de camera ou dia
   faixas = lerArquivos(arq);
-  eventos = ev.split('\n').map(l => l.split(' ')).filter(l => l[1] === cam)
-    .map(l => ({t: l[0] * 1000, tipo: TIPOS[l[2]] || 'Movimento'}));
-  $('tituloMov').textContent = eventos.length ? 'Movimentos do dia, do mais novo ao mais antigo'
-    : 'Nenhum movimento anotado neste dia';
-  $('movimentos').replaceChildren(...eventos.slice().reverse().map(e => {
-    const b = document.createElement('button');
-    b.textContent = `${textoHora(e.t)} ${e.tipo}`;
-    b.onclick = () => ir(e.t - 5000);
-    return b;
-  }));
+  eventos = lerEventos(ev, cam);
+  grupos = juntar(eventos);
+  listar();
   desenhar();
   return true;
+}
+
+// So refaz a lista quando algo muda, para nao piscar nem perder a rolagem a cada consulta.
+function listar() {
+  const cam = $('camera').value, chave = JSON.stringify([cam, inicio, filtro, grupos]);
+  if (chave === listado) return;
+  listado = chave;
+  const tipos = [...new Set(grupos.map(g => g.tipo))];
+  $('filtros').hidden = tipos.length < 2;
+  $('filtros').replaceChildren(...['', ...tipos].map(t => {
+    const b = document.createElement('button');
+    b.textContent = t ? titulo(TIPOS[t][1]) : 'Tudo';
+    b.setAttribute('aria-pressed', t === filtro);
+    b.onclick = () => { filtro = t; listar(); };
+    return b;
+  }));
+  const mostrados = grupos.filter(g => !filtro || g.tipo === filtro);
+  $('quantos').textContent = mostrados.length ? mostrados.length + (mostrados.length > 1 ? ' momentos' : ' momento')
+    : 'nenhum neste dia';
+  $('movimentos').replaceChildren(...mostrados.reverse().map(g => {
+    const b = itemMovimento(g, cam, document.createElement('button'));
+    b.grupo = g;
+    b.onclick = () => { tocando = true; mostrarTocar(); ir(g.t - 5000); };
+    return b;
+  }));
+  marcar();
+}
+
+function marcar() {
+  for (const b of $('movimentos').children) b.classList.toggle('agora', cursor >= b.grupo.t - 6000 && cursor < b.grupo.ate + 20e3);
+}
+
+function nomeDoDia() {
+  const hoje = inicioDoDia(Date.now()).getTime(), d = new Date(inicio);
+  const nome = d.getDate() + ' ' + d.toLocaleDateString('pt-BR', {month: 'short'}).replace('.', '');
+  return (inicio === hoje ? 'Hoje, ' : fim === hoje ? 'Ontem, ' : '') + nome;
 }
 
 async function abrirDia(d, quando) {
   inicio = inicioDoDia(d).getTime();
   fim = inicioDoDia(inicio + DIA + 2 * HORA).getTime();
   $('dia').value = textoDia(new Date(inicio));
+  $('dia').max = textoDia(new Date());
+  $('nomeDia').textContent = nomeDoDia();
   $('amanha').disabled = fim > Date.now();
   parar();
-  faixas = []; eventos = []; $('movimentos').replaceChildren();
+  faixas = []; eventos = []; grupos = []; filtro = ''; listado = '';
+  $('movimentos').replaceChildren(); $('filtros').hidden = true; $('quantos').textContent = '';
   $('aviso').textContent = 'Carregando...';
   history.replaceState(null, '', '?camera=' + encodeURIComponent($('camera').value));
   try {
@@ -237,38 +331,40 @@ video.onended = async () => {
   mostrar(p);
 };
 video.onerror = () => {
-  if (atual) $('aviso').textContent = 'Este navegador não abriu o vídeo. Use o botão Baixar 5 min.';
+  if (atual) $('aviso').textContent = 'Este navegador não abriu o vídeo. Use o botão de baixar.';
 };
-video.onplay = video.onpause = () => { $('tocar').textContent = tocando ? 'Pausar' : 'Tocar'; };
+video.onplay = video.onpause = () => { mostrarTocar(); };
 
 // ---------- linhas do tempo
 
+// A de cima mostra uma hora e corre por baixo do marcador fixo; a de baixo mostra o dia inteiro.
 function janela(barra) {
-  if (barra === $('barraDia')) return [inicio, fim];
-  const c = arrastando === barra ? centro : cursor;
-  const de = Math.min(Math.max(c - HORA / 2, inicio), fim - HORA);
-  return [de, de + HORA];
+  return barra === $('barraDia') ? [inicio, fim] : [cursor - HORA / 2, cursor + HORA / 2];
 }
 
 function desenharBarra(barra) {
-  const dpr = devicePixelRatio || 1, W = barra.clientWidth, H = barra.clientHeight;
-  if (barra.width !== Math.round(W * dpr)) { barra.width = Math.round(W * dpr); barra.height = Math.round(H * dpr); }
-  const g = barra.getContext('2d');
+  const dpr = devicePixelRatio || 1, W = barra.clientWidth, H = barra.clientHeight, fina = barra === $('barraHora');
+  if (!W) return;
+  const w = Math.round(W * dpr), h = Math.round(H * dpr);
+  if (barra.width !== w || barra.height !== h) { barra.width = w; barra.height = h; }
+  const g = barra.getContext('2d'), [de, ate] = janela(barra), m = fina ? 0 : MARGEM;
+  const x = t => m + (t - de) / (ate - de) * (W - 2 * m), y = fina ? 6 : 8, alto = fina ? H - 26 : 12;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const [de, ate] = janela(barra), x = t => (t - de) / (ate - de) * W;
-  g.fillStyle = '#1c1f24'; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#2f6db5';
-  for (const [a, b] of faixas) if (b > de && a < ate) g.fillRect(x(a), 18, Math.max(1, x(b) - x(a)), H - 18);
-  g.fillStyle = '#ffc53d';
-  for (const e of eventos) if (e.t >= de && e.t < ate) g.fillRect(x(e.t) - 1, 24, 3, H - 24);
-  const passo = barra === $('barraDia') ? (W < 600 ? 4 : 2) * HORA : (W < 600 ? 15 : 10) * 60e3;
-  g.fillStyle = '#c3c9d0'; g.font = '12px system-ui, sans-serif'; g.textAlign = 'center';
-  for (let t = inicio; t < ate; t += passo) {
-    if (t <= de) continue;
-    g.fillRect(x(t), 15, 1, 5);
-    if (x(t) > 18 && x(t) < W - 18) g.fillText(textoHora(t, false), x(t), 12);
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#1d2326'; g.fillRect(m, y, W - 2 * m, alto);
+  g.fillStyle = '#3f6676';
+  for (const [a, b] of faixas) if (b > de && a < ate) {
+    const p = x(Math.max(a, de));
+    g.fillRect(p, y, Math.max(1, x(Math.min(b, ate)) - p), alto);
   }
-  g.fillStyle = '#fff'; g.fillRect(x(cursor) - 1, 12, 3, H - 12);
+  g.fillStyle = '#ff7f5e';
+  for (const e of eventos) if (e.t >= de && e.t < ate) g.fillRect(x(e.t) - 1, y, fina ? 4 : 2, alto);
+  g.fillStyle = '#a3afb3'; g.font = '13px system-ui, sans-serif'; g.textAlign = 'center';
+  for (let t = inicio; t <= fim; t += fina ? 900e3 : 4 * HORA) if (x(t) > 22 && x(t) < W - 22)
+    g.fillText(fina ? textoHora(t, false) : new Date(t).getHours() + 'h', x(t), y + alto + 15);
+  g.fillStyle = '#fff';
+  if (fina) g.fillRect(W / 2 - 1.5, 0, 3, H - 16);
+  else { g.beginPath(); g.arc(x(cursor), y + alto / 2, 8, 0, 7); g.fill(); }
   barra.setAttribute('aria-valuemin', 0);
   barra.setAttribute('aria-valuemax', Math.round((fim - inicio) / 1000));
   barra.setAttribute('aria-valuenow', Math.round((cursor - inicio) / 1000));
@@ -278,39 +374,80 @@ function desenharBarra(barra) {
 function desenhar() {
   desenharBarra($('barraDia')); desenharBarra($('barraHora'));
   $('hora').textContent = textoHora(cursor);
-  $('baixar').href = endereco(cursor, 300);
-  $('baixar').download = `${$('camera').value}_${textoDia(new Date(cursor))}_${textoHora(cursor).replaceAll(':', '-')}.mp4`;
+  marcar();
 }
 
-let arrastando = null, centro = 0;
+let arrastando = null, andou = false, x0 = 0, cursor0 = 0;
+const limitar = t => Math.min(Math.max(t, inicio), fim - 1000);
 for (const barra of [$('barraDia'), $('barraHora')]) {
+  const fina = barra === $('barraHora');
   const ponto = e => {
-    const r = barra.getBoundingClientRect(), [de, ate] = janela(barra);
-    cursor = Math.min(Math.max(de + (e.clientX - r.left) / r.width * (ate - de), inicio), fim - 1000);
+    const r = barra.getBoundingClientRect();
+    if (!fina) cursor = limitar(inicio + (e.clientX - r.left - MARGEM) / (r.width - 2 * MARGEM) * (fim - inicio));
+    else {
+      if (Math.abs(e.clientX - x0) > 4) andou = true;
+      if (andou) cursor = limitar(cursor0 - (e.clientX - x0) / r.width * HORA);
+    }
     desenhar();
   };
-  barra.onpointerdown = e => { centro = cursor; arrastando = barra; barra.setPointerCapture(e.pointerId); ponto(e); };
+  barra.onpointerdown = e => {
+    if (!inicio) return;
+    arrastando = barra; andou = false; x0 = e.clientX; cursor0 = cursor;
+    barra.setPointerCapture(e.pointerId);
+    ponto(e);
+  };
   barra.onpointermove = e => { if (arrastando === barra) ponto(e); };
-  barra.onpointerup = () => { if (arrastando) { arrastando = null; ir(cursor); } };
-  barra.onpointercancel = () => { arrastando = null; };
+  barra.onpointerup = e => {
+    if (arrastando !== barra) return;
+    arrastando = null;
+    const r = barra.getBoundingClientRect();
+    ir(fina && !andou ? cursor + ((e.clientX - r.left) / r.width - .5) * HORA : cursor);  // toque sem arrastar
+  };
+  barra.onpointercancel = () => { if (arrastando === barra) { arrastando = null; cursor = cursor0; desenhar(); } };
   barra.onkeydown = e => {
     const passo = {ArrowLeft: -1, ArrowRight: 1}[e.key];
-    if (passo) { e.preventDefault(); ir(cursor + passo * (barra === $('barraDia') ? 600e3 : 10e3)); }
+    if (passo && inicio) { e.preventDefault(); ir(cursor + passo * (fina ? 10e3 : 600e3)); }
   };
 }
 addEventListener('resize', () => inicio && desenhar());
 
 // ---------- botoes
 
-$('tocar').onclick = () => { tocando = !tocando; if (tocando) video.play().catch(() => {}); else video.pause();
-  $('tocar').textContent = tocando ? 'Pausar' : 'Tocar'; };
-$('som').onclick = () => { video.muted = !video.muted; $('som').textContent = video.muted ? 'Ligar som' : 'Tirar som'; };
+function mostrarTocar() {
+  $('tocar').innerHTML = tocando ? PAUSA : TOCAR;
+  $('tocar').setAttribute('aria-label', tocando ? 'Pausar' : 'Tocar');
+}
+let some;
+function recado(texto) {
+  $('recado').textContent = texto; $('recado').hidden = false;
+  clearTimeout(some); some = setTimeout(() => { $('recado').hidden = true; }, 2500);
+}
+$('tocar').onclick = () => { tocando = !tocando; if (tocando) video.play().catch(() => {}); else video.pause(); mostrarTocar(); };
+$('som').innerHTML = MUDO;
+$('som').onclick = () => { video.muted = !video.muted; $('som').innerHTML = video.muted ? MUDO : SOM;
+  $('som').setAttribute('aria-pressed', !video.muted); };
+$('antes').onclick = () => { const g = grupos.findLast(g => g.t - 5000 < cursor - 4000);
+  if (g) ir(g.t - 5000); else recado('Não há movimento antes deste horário.'); };
+$('depois').onclick = () => { const g = grupos.find(g => g.t - 5000 > cursor + 500);
+  if (g) ir(g.t - 5000); else recado('Não há movimento depois deste horário.'); };
+$('baixar').onclick = () => {
+  if (!faixas.length) { recado('Não há gravação neste dia.'); return; }
+  const cam = $('camera').value;
+  $('deQuando').textContent = `${titulo(cam)}, a partir das ${textoHora(cursor)}`;
+  for (const a of $('folha').querySelectorAll('a')) {
+    a.href = endereco(cursor, a.dataset.min * 60);
+    a.download = `${cam}_${textoDia(new Date(cursor))}_${textoHora(cursor).replaceAll(':', '-')}.mp4`;
+  }
+  $('folha').showModal();
+};
+$('folha').onclick = e => { if (e.target === $('folha') || e.target.closest('a, button')) $('folha').close(); };
 $('veloz').onclick = () => { veloz = {1: 2, 2: 4, 4: 8, 8: 1}[veloz]; video.playbackRate = video.defaultPlaybackRate = veloz;
   $('veloz').textContent = veloz + '×'; };
 document.querySelectorAll('[data-pulo]').forEach(b => { b.onclick = () => ir(cursor + b.dataset.pulo * 1000); });
 $('ontem').onclick = () => abrirDia(inicio - DIA / 2);
 $('amanha').onclick = () => abrirDia(fim + DIA / 2);
 $('dia').onchange = () => { const [a, m, d] = $('dia').value.split('-'); if (d) abrirDia(new Date(a, m - 1, d)); };
+$('dia').onclick = () => { try { $('dia').showPicker(); } catch {} };
 $('camera').onchange = () => abrirDia(inicio, cursor);  // mesma hora, outra camera
 
 async function comecar() {
@@ -321,13 +458,13 @@ async function comecar() {
       .filter(a => a.type === 'directory').map(a => a.name);
   } catch { $('aviso').textContent = 'Sem conexão com o hub. Atualize a página.'; return; }
   if (!nomes.length) { $('aviso').textContent = 'Ainda não há gravações.'; return; }
-  $('camera').replaceChildren(...nomes.map(n => new Option(n, n)));
-  const pedida = new URLSearchParams(location.search).get('camera');
+  $('camera').replaceChildren(...nomes.map(n => new Option(titulo(n), n)));
+  const busca = new URLSearchParams(location.search), pedida = busca.get('camera'), quando = Number(busca.get('t'));
   $('camera').value = nomes.includes(pedida) ? pedida : nomes.find(n => n !== 'demo') || nomes[0];
-  $('tocar').textContent = 'Pausar';
-  abrirDia(Date.now());
+  abrirDia(quando || Date.now(), quando || undefined);
 }
 setInterval(() => { if (!document.hidden && inicio && fim > Date.now()) carregarDia().catch(() => {}); }, 30e3);
+mostrarTocar();
 comecar();
 </script>
 </body>

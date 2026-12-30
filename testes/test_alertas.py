@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -52,6 +53,18 @@ class Testes(unittest.TestCase):
         self.assertTrue(self.a.fotos.empty())
         linhas = (Path(self.dir) / "eventos/2026-12-29.txt").read_text().splitlines()
         self.assertEqual([x.split()[1:] for x in linhas], [["sala", "human"]] * 2)
+
+    def test_guarda_uma_foto_por_minuto_e_apaga_com_o_dia(self):
+        self.a._go2rtc = lambda *a: b"jpeg"
+        for h in ("12:00:00", "12:00:30", "12:01:05"):
+            self.a.evento("sala", "human", hora(h))
+        self.assertEqual(self.a.miniaturas.qsize(), 2)
+        self.a.tarefa_miniaturas()
+        dia = Path(self.dir) / "eventos/2026-12-29"
+        self.assertEqual([f.name for f in dia.iterdir()], [f"{int(hora('12:00:00'))}_sala.jpg"])
+        os.utime(dia.with_suffix(".txt"), (hora("12:00:00"),) * 2)
+        self.a.evento("sala", "human", hora("12:00:00") + 30 * 86400)
+        self.assertFalse(dia.exists())
 
     def test_um_clipe_por_movimento_e_a_fila_sobrevive(self):
         self.a.comando("/ligar")

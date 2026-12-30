@@ -51,7 +51,7 @@ O instalador também impede o notebook de suspender, mesmo com a tampa fechada.
 | Vídeo lento para abrir | Abra a tela no aparelho com `?tempos=1` no fim do endereço: mostra o tempo de cada etapa |
 | Entender o aviso na câmera | "A câmera não está mandando vídeo ao hub": veja a câmera e o Wi-Fi dela. "Este aparelho não tocou o vídeo": o hub tem imagem, e o problema está no celular ou no Wi-Fi dele. Nos dois casos a tela tenta de novo sozinha |
 | Ver só algumas câmeras | Abra `http://<ip-do-notebook>:1984/?src=entrada&src=fundos` |
-| Ver as gravações | Botão **Gravações** na tela, ou `/historico.html` no mesmo endereço: escolha a câmera e o dia e toque na linha do tempo. Amarelo é movimento (só com os alertas do Telegram ligados) |
+| Ver as gravações | Botão **Gravações** na tela, ou `/historico.html` no mesmo endereço: escolha a câmera e o dia, arraste a linha do tempo ou toque num movimento da lista. Laranja é movimento, com uma foto de cada um (só com os alertas do Telegram ligados) |
 | Copiar gravações | **Baixar 5 min** na mesma página, ou a pasta `gravacoes/<camera>/`, com um arquivo a cada 10 minutos |
 | Mudar ou incluir câmera | Edite o `cameras.toml` e rode `./instalar.sh` |
 | Saber se está tudo funcionando | `./hub.py verificar` |

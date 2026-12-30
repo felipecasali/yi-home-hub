@@ -12,42 +12,79 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icone-192.png">
 <title>Câmeras</title>
+<link rel="stylesheet" href="estilo.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 16px system-ui, sans-serif; }
-  #grade { display: grid; min-height: 100%; box-sizing: border-box;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    gap: 4px; place-content: center; }
-  .camera { position: relative; aspect-ratio: 16 / 9; background: #161616; overflow: hidden;
-            padding: 0; border: 0; color: inherit; font: inherit; cursor: pointer; }
-  .camera:focus-visible { outline: 3px solid #6cb2ff; outline-offset: -3px; }
+  .cab { padding: 14px 16px 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 60px; }
+  #voltar { display: flex; align-items: center; gap: 4px; height: 44px; margin-left: -8px; padding-right: 10px; }
+  #grade { display: grid; gap: 12px; padding: 0 12px; }
+  .camera { display: block; width: 100%; text-align: left; background: var(--peca); border-radius: 14px; overflow: hidden; }
+  .imagem { position: relative; display: block; aspect-ratio: 16 / 9; background: #000; overflow: hidden; }
   camera-ao-vivo, camera-ao-vivo video { display: block; width: 100%; height: 100%; }
   .camera video { object-fit: contain; pointer-events: none; }
-  .nome { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 4px;
-          background: rgb(0 0 0 / .65); }
-  .aviso { position: absolute; inset: 0; display: grid; place-content: center; background: rgb(60 0 0 / .8);
-           font-weight: 600; }
-  .aviso { background-size: contain; background-position: center; background-repeat: no-repeat; padding: 12px; }
-  .aviso.foto { background-color: #000; place-content: end center; padding-bottom: 44px; text-align: center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
+  .pe { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; }
+  .nome { position: absolute; left: 8px; bottom: 8px; padding: 3px 8px; border-radius: 4px; background: rgb(0 0 0 / .65); display: none; }
+  .selo { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 6px; background: rgb(0 0 0 / .65);
+    border-radius: 99px; padding: 4px 10px; font-size: 13px; font-weight: 600; }
+  .selo::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #ff4d4d; }
+  .parada .selo, .abrindo .selo { display: none; }
+  .aviso { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; background: rgb(60 0 0 / .8);
+           font-weight: 600; background-size: contain; background-position: center; background-repeat: no-repeat; padding: 12px; }
+  .aviso.foto { background-color: #000; place-content: end center; text-shadow: 0 0 4px #000, 0 0 4px #000; }
   .camera:not(.parada):not(.abrindo) .aviso { display: none; }
   .abrindo:not(.parada) .aviso:not(.foto) { background: none; }
   .tempos { position: absolute; left: 8px; top: 8px; padding: 6px 8px; background: rgb(0 0 0 / .75);
             font-size: 12px; text-align: left; white-space: pre; }
   .ampliada .camera:not(.foco) { display: none; }
-  #historico { position: fixed; top: calc(10px + env(safe-area-inset-top));
-               right: calc(10px + env(safe-area-inset-right)); z-index: 2; padding: 10px 14px; border-radius: 6px;
-               background: rgb(0 0 0 / .65); color: #fff; text-decoration: none; }
-  #historico:focus-visible { outline: 3px solid #6cb2ff; }
+  .ampliada .pe { display: none; }
+  #grade.ampliada { padding: 0; }
+  .ampliada .camera { border-radius: 0; }
+  .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 12px; }
+  .acoes > * { height: 50px; border-radius: 25px; background: var(--peca2); font-weight: 600; display: flex; align-items: center;
+    justify-content: center; gap: 8px; text-decoration: none; }
+  .acoes .forte { background: var(--tinta); color: #111; }
+  #historico { display: none; }
   #vazio { padding: 24px; text-align: center; }
+  @media (min-width: 640px) { #grade:not(.ampliada) { grid-template-columns: 1fr 1fr; } }
+  /* Mural: no monitor, no tablet e no celular deitado, as imagens ocupam a tela toda. */
+  @media (min-width: 900px), (orientation: landscape) and (max-height: 520px) {
+    body, html { background: #000; height: 100%; }
+    .tela { padding: 0; max-width: none; height: 100%; }
+    .cab, .abas, .pe, .selo, #detalhe { display: none !important; }
+    #grade, #grade.ampliada { min-height: 100%; gap: 4px; place-content: center;
+      padding: var(--topo) var(--dir) var(--base) var(--esq); }
+    .camera { border-radius: 0; }
+    .nome { display: block; }
+    .aviso.foto { padding-bottom: 44px; }
+    #historico { display: block; position: fixed; top: calc(10px + var(--topo)); right: calc(10px + var(--dir)); z-index: 2;
+      padding: 10px 14px; border-radius: 6px; background: rgb(0 0 0 / .65); text-decoration: none; }
+  }
 </style>
 </head>
 <body>
 <a id="historico" href="historico.html">Gravações</a>
-<main id="grade"></main>
+<main class="tela">
+  <div class="cab">
+    <button id="voltar" hidden><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Todas</button>
+    <h1 id="titulo">Câmeras</h1><span class="fraco" id="resumo"></span>
+  </div>
+  <div id="grade"></div>
+  <section id="detalhe" hidden>
+    <div class="acoes"><button id="som"></button><a class="forte" id="verGravacoes">Ver gravações</a></div>
+    <div class="lista-topo"><h2>Últimos movimentos</h2><span class="fraco" id="semMovimento"></span></div>
+    <div id="movimentos"></div>
+  </section>
+</main>
+<nav class="abas" aria-label="Telas">
+  <a href="./" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="M15 11l7-4v10l-7-4z"/></svg>Ao vivo</a>
+  <a id="irGravacoes" href="historico.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Gravações</a>
+</nav>
+<script src="comum.js"></script>
 <script type="module">
 import {VideoRTC} from './video-rtc.js';
 
 const PROPORCAO = 16 / 9, VAO = 4, SEM_IMAGEM_MS = 15000;
-const grade = document.getElementById('grade');
+const grade = $('grade');
+const mural = matchMedia('(min-width: 900px), (orientation: landscape) and (max-height: 520px)');
 
 // O modo por TCP (MSE ou HLS) comeca junto com o WebRTC. Alguns aparelhos, como o iPhone do dono,
 // conectam o WebRTC, mostram um quadro e param: lembra disso por uma semana e vai direto ao TCP.
@@ -126,6 +163,7 @@ customElements.define('camera-ao-vivo', class extends VideoRTC {
 
 // Escolhe o numero de colunas que deixa as imagens maiores sem sair da tela.
 function organizar() {
+  if (!mural.matches) { grade.style.gridTemplateColumns = ''; return; }
   const n = grade.classList.contains('ampliada') ? 1 : grade.children.length;
   if (!n) return;
   const e = getComputedStyle(grade);  // desconta o entalhe do celular
@@ -139,38 +177,42 @@ function organizar() {
       const l = Math.min((W - VAO * (c - 1)) / c, (H - VAO * (linhas - 1)) / linhas * PROPORCAO);
       if (l > largura) { largura = l; colunas = c; }
     }
-  }  // Celular em pe: uma coluna, com rolagem.
+  }
   grade.style.gridTemplateColumns = `repeat(${colunas}, ${Math.floor(largura)}px)`;
 }
 
 function criar(nome) {
   const caixa = document.createElement('button');
   caixa.className = 'camera abrindo';
-  caixa.setAttribute('aria-label', `Ampliar ou reduzir ${nome}`);
+  caixa.setAttribute('aria-label', `Ampliar ou reduzir ${titulo(nome)}`);
   const video = document.createElement('camera-ao-vivo');
   video.src = new URL('api/ws?src=' + encodeURIComponent(nome), location.href);
   const rotulo = document.createElement('span');
   rotulo.className = 'nome';
-  rotulo.textContent = nome;
+  rotulo.textContent = titulo(nome);
   const aviso = document.createElement('span');
   aviso.className = 'aviso';
   aviso.textContent = 'Abrindo o vídeo...';
-  caixa.append(video, aviso, rotulo);
+  const selo = document.createElement('span');
+  selo.className = 'selo';
+  selo.textContent = 'Ao vivo';
+  const imagem = document.createElement('span'), pe = document.createElement('span');
+  imagem.className = 'imagem';
+  imagem.append(video, aviso, selo, rotulo);
+  pe.className = 'pe';
+  pe.innerHTML = '<b></b><span class="fraco"></span>';
+  pe.firstChild.textContent = titulo(nome);
+  caixa.append(imagem, pe);
+  caixa.nome = nome;
+  caixa.fluxo = video;
   const tempos = new URLSearchParams(location.search).has('tempos') && document.createElement('span');
-  if (tempos) { tempos.className = 'tempos'; caixa.append(tempos); }
+  if (tempos) { tempos.className = 'tempos'; imagem.append(tempos); }
   caixa.onclick = () => {
-    const ampliar = !grade.classList.contains('ampliada');
-    grade.classList.toggle('ampliada', ampliar);
-    caixa.classList.toggle('foco', ampliar);
-    if (video.video) {
-      video.video.muted = !ampliar;  // Som so na camera ampliada.
-      // Com pouca bateria, o iPhone so toca depois de um toque.
-      if (video.video.paused) video.play();
-    }
-    document.getElementById('historico').href =
-      'historico.html' + (ampliar ? '?camera=' + encodeURIComponent(nome) : '');
-    organizar();
-    if (!ampliar) caixa.scrollIntoView({block: 'nearest'});
+    if (video.video?.paused) video.play();  // Com pouca bateria, o iPhone so toca depois de um toque.
+    if (!grade.classList.contains('ampliada')) {
+      history.pushState({foco: nome}, '');  // o gesto de voltar do celular fecha a camera
+      focar(caixa);
+    } else if (mural.matches) history.back();
   };
 
   // Pede uma foto ao hub, para saber se quem falhou foi a camera ou este aparelho.
@@ -238,6 +280,79 @@ function criar(nome) {
   return caixa;
 }
 
+// Amplia uma camera, ou volta a mostrar todas quando recebe null.
+function focar(caixa) {
+  const antes = grade.querySelector('.foco');
+  if (antes?.fluxo.video) antes.fluxo.video.muted = true;
+  antes?.classList.remove('foco');
+  caixa?.classList.add('foco');
+  grade.classList.toggle('ampliada', !!caixa);
+  // No mural nao ha botao de som: ampliar ja liga. Som so na camera ampliada.
+  if (caixa?.fluxo.video && mural.matches) caixa.fluxo.video.muted = false;
+  $('titulo').textContent = caixa ? titulo(caixa.nome) : 'Câmeras';
+  $('voltar').hidden = $('detalhe').hidden = !caixa;
+  $('resumo').hidden = !!caixa;
+  const destino = 'historico.html' + (caixa ? '?camera=' + encodeURIComponent(caixa.nome) : '');
+  for (const id of ['historico', 'irGravacoes', 'verGravacoes']) $(id).href = destino;
+  organizar();
+  mostrarSom();
+  mostrarMovimentos();
+  if (caixa) scrollTo(0, 0); else antes?.scrollIntoView({block: 'nearest'});
+}
+$('voltar').onclick = () => history.back();
+addEventListener('popstate', () => { if (grade.classList.contains('ampliada')) focar(null); });
+document.querySelector('.abas [aria-current]').onclick = e => {
+  e.preventDefault();
+  if (grade.classList.contains('ampliada')) history.back(); else scrollTo({top: 0, behavior: 'smooth'});
+};
+
+function mostrarSom() {
+  const ligado = grade.querySelector('.foco')?.fluxo.video?.muted === false;
+  $('som').innerHTML = ligado ? SOM + 'Tirar som' : MUDO + 'Ligar som';
+}
+$('som').onclick = () => {
+  const v = grade.querySelector('.foco')?.fluxo.video;
+  if (v) v.muted = !v.muted;
+  mostrarSom();
+};
+
+function mostrarResumo() {
+  const n = grade.querySelectorAll('.camera').length, ok = grade.querySelectorAll('.camera:not(.parada):not(.abrindo)').length;
+  $('resumo').textContent = n ? `${ok} de ${n} no ar` : '';
+}
+
+let anotados = null, listado = '';  // o arquivo de movimentos de hoje; null se nao foi lido
+async function lerMovimentos() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch(`historico/eventos/${textoDia(new Date())}.txt`, {cache: 'no-store'});
+    if (r.status === 401) { location.reload(); return; }
+    anotados = r.ok ? await r.text() : '';
+  } catch { return; }
+  mostrarMovimentos();
+}
+function mostrarMovimentos() {
+  if (anotados === null) return;
+  for (const caixa of grade.querySelectorAll('.camera')) {
+    const ultimo = lerEventos(anotados, caixa.nome).at(-1), min = ultimo && Math.max(0, Math.floor((Date.now() - ultimo.t) / 60e3));
+    caixa.querySelector('.pe .fraco').textContent = !ultimo ? 'Sem movimento hoje' : !min ? 'Movimento agora'
+      : 'Movimento há ' + (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h');
+  }
+  const foco = grade.querySelector('.foco');
+  if (!foco) return;
+  const grupos = juntar(lerEventos(anotados, foco.nome)).slice(-6).reverse(), chave = JSON.stringify([foco.nome, grupos]);
+  if (chave === listado) return;
+  listado = chave;
+  $('semMovimento').textContent = grupos.length ? '' : 'nenhum hoje';
+  $('movimentos').replaceChildren(...grupos.map(g => {
+    const a = itemMovimento(g, foco.nome, document.createElement('a'));
+    a.href = `historico.html?camera=${encodeURIComponent(foco.nome)}&t=${g.t - 5000}`;
+    return a;
+  }));
+}
+setInterval(mostrarResumo, 1000);
+setInterval(lerMovimentos, 30e3);
+
 async function iniciar() {
   let nomes = new URLSearchParams(location.search).getAll('src');
   if (!nomes.length) {
@@ -254,9 +369,11 @@ async function iniciar() {
   }
   grade.replaceChildren(...nomes.map(criar));
   organizar();
+  lerMovimentos();
 }
 
 addEventListener('resize', organizar);
+mural.onchange = organizar;
 // Aberto como app nao ha botao de recarregar: ao voltar depois de um tempo, busca a versao nova.
 let escondida = 0;
 // So recarrega quando o hub responder: o Wi-Fi ou o Tailscale podem estar acordando, e uma
@@ -270,9 +387,10 @@ async function recarregar(tentativas) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) escondida = Date.now();
   else if (escondida && Date.now() - escondida > 600000) recarregar(20);
+  else lerMovimentos();
 });
 addEventListener('keydown', e => {
-  if (e.key === 'Escape') grade.querySelector('.foco')?.click();
+  if (e.key === 'Escape' && grade.classList.contains('ampliada')) history.back();
 });
 iniciar();
 </script>

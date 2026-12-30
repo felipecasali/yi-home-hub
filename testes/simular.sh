@@ -91,7 +91,7 @@ for u in manifest.json apple-touch-icon.png icone-192.png icone-512.png; do
   grep -q ' 200' <<<"$R" || { echo "FALHA: $u pede senha"; exit 1; }
   if grep -qi 'yi_hub' <<<"$R"; then echo "FALHA: $u entrega o login"; exit 1; fi
 done
-for u in "" index.html historico.html manifest.json/ icone-192.png/../api/streams api/streams; do
+for u in "" index.html historico.html estilo.css comum.js manifest.json/ icone-192.png/../api/streams api/streams; do
   [ "$(curl -s --path-as-is --noproxy "$IP" -o /dev/null -w '%{http_code}' "http://$IP:1984/$u")" = 401 ] || { echo "FALHA: /$u sem senha"; exit 1; }
 done
 echo "App: OK"

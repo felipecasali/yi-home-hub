@@ -9,6 +9,7 @@ import json
 import os
 import queue
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -225,6 +226,8 @@ class Alertas:
         self.sinal_ok = None  # momento do ultimo sinal recebido pelo vigia externo
         self.fotos = queue.Queue(maxsize=50)
         self.saida = queue.Queue(maxsize=200)
+        self.miniaturas = queue.Queue(maxsize=20)
+        self.ultima_miniatura = {}  # camera -> momento da ultima foto para a lista
 
     # --- estado
 
@@ -318,10 +321,16 @@ class Alertas:
                 for velho in self.eventos.glob("*.txt"):
                     if velho.stat().st_mtime < validade:
                         velho.unlink()
+                        shutil.rmtree(velho.with_suffix(""), ignore_errors=True)
             with (self.eventos / f"{dia}.txt").open("a") as f:
                 f.write(f"{int(agora)} {nome} {tipo}\n")
         except OSError as e:
             log(f"Nao consegui anotar o movimento: {e}")
+            return
+        # A pagina junta os movimentos seguidos e mostra a foto do primeiro: uma por minuto basta.
+        if agora - self.ultima_miniatura.get(nome, 0) >= 60:
+            self.ultima_miniatura[nome] = agora
+            self._por(self.miniaturas, (nome, self.eventos / dia / f"{int(agora)}_{nome}.jpg"))
 
     @staticmethod
     def _por(fila, item):
@@ -340,8 +349,8 @@ class Alertas:
 
     # --- hub: foto e saude das cameras
 
-    def _go2rtc(self, caminho, nome):
-        req = urllib.request.Request(f"http://127.0.0.1:1984/api/{caminho}?src={nome}")
+    def _go2rtc(self, caminho, nome, extra=""):
+        req = urllib.request.Request(f"http://127.0.0.1:1984/api/{caminho}?src={nome}{extra}")
         chave = base64.b64encode(f"{self.cfg['usuario']}:{self.cfg['senha']}".encode()).decode()
         req.add_header("Authorization", f"Basic {chave}")
         try:
@@ -467,6 +476,15 @@ class Alertas:
         nome, texto = self.fotos.get()
         foto = self.foto(nome)
         self.avisar(texto if foto else texto + "\n(não consegui a foto)", foto)
+
+    def tarefa_miniaturas(self):
+        nome, arquivo = self.miniaturas.get()
+        foto = self._go2rtc("frame.jpeg", nome, "&width=320")
+        if foto:
+            arquivo.parent.mkdir(parents=True, exist_ok=True)
+            tmp = arquivo.with_suffix(".tmp")
+            tmp.write_bytes(foto)
+            tmp.replace(arquivo)
 
     def tarefa_saida(self):
         texto, foto = self.saida.get()
@@ -620,7 +638,7 @@ class Alertas:
 
         self.avisar("🟢 Hub ligado. " + self.descrever_modo() + "\n\n" + AJUDA)
         tarefas = [self.tarefa_mqtt, self.tarefa_fotos, self.tarefa_saida, self.tarefa_comandos,
-                   self.tarefa_saude, self.tarefa_clipes]
+                   self.tarefa_saude, self.tarefa_clipes, self.tarefa_miniaturas]
         if self.cfg.get("vigia"):
             tarefas.append(self.tarefa_vigia)
         for nome, c in self.cameras.items():

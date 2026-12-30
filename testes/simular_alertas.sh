@@ -136,5 +136,9 @@ for e in "quintal motion_start" "sala motion_start" "sala human" "sala animal"; 
   grep -q "^[0-9]* $e$" eventos.txt || { echo "FALHA: sem '$e' na linha do tempo"; cat eventos.txt; exit 1; }
 done
 echo "ok: movimentos na linha do tempo"
+F=$(ls "estado/eventos/$(date +%F)"/*_sala.jpg | head -1)
+curl -s "http://127.0.0.1:1984/historico/eventos/$(date +%F)/$(basename "$F")" -o mini.jpg
+[ "$(ffprobe -v error -show_entries stream=width -of csv=p=0 mini.jpg)" = 320 ] || { echo "FALHA: sem foto do movimento"; exit 1; }
+echo "ok: foto de cada movimento"
 cp tg/foto.jpg "${FOTO:-/dev/null}"
 echo "ALERTAS: TUDO CERTO"
